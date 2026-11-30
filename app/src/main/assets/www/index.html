@@ -1403,8 +1403,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.36";
+const VERSIONE = "v1.37";
 const CRONOLOGIA = [
+  {v:"v1.37", d:"30/11/2026", n:["Archivio: in ogni fornitore, a destra, ora c'è la bolletta da pagare (o l'ultima) con la sua data di scadenza; se è scaduta la data è in rosso. La spesa dell'anno è scritta sotto il nome del fornitore."]},
   {v:"v1.36", d:"25/11/2026", n:["Grafici → 📋 Riepilogo dell'anno: sotto i grafici trovi quanto hai speso per ogni tipo e fornitore, la differenza con l'anno prima, i rimborsi, cosa resta da pagare e l'elenco di tutte le bollette dell'anno (toccane una per aprirla).", "Con il tasto 🖨️ Stampa / salva PDF il riepilogo diventa un foglio A4: riassunto e grafico dei mesi, poi l'elenco delle bollette. Con «Tutte» le case c'è una parte per ogni casa e il totale di tutte.", "Con «Tutti gli anni» c'è la tabellina con il totale di ogni anno."]},
   {v:"v1.35", d:"23/11/2026", n:["Impostazioni → 🗂️ Cartelle dell'archivio: dove sta l'archivio e com'è ordinato, con un esempio vero. Si sceglie l'ordine: Casa → Fornitore → Anno (consigliato), Casa → Anno → Fornitore, oppure Fornitore → Anno (una sola casa). Cambiando, le bollette già salvate vengono spostate nel nuovo ordine.", "Chi parte da zero sceglie l'ordine al salvataggio della prima bolletta. La scelta vale per tutta la famiglia."]},
   {v:"v1.34", d:"22/11/2026", n:["Archivio sul NAS diviso per anni: Casa / Fornitore / Anno / bolletta (es. WindTre - Telefono / 2024 / 2024_01_21 scad. 29,90€).", "Le bollette nuove vanno subito nella cartella del loro anno; per quelle già salvate, in Archivio c'è «🗂️ Metti in ordine per anno»."]},
@@ -2101,9 +2102,14 @@ async function renderArchivio(filtro, giaAggiornato){
     $("#cnt").textContent = `${tutti.length} ${tutti.length === 1 ? "bolletta" : "bollette"} di ${g.length} ${g.length === 1 ? "ente" : "enti"}${annoArch ? " nel " + annoArch : ""}` + (last ? ` · aggiornato ${new Date(last).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"})}` : "");
     $("#list").innerHTML = g.map(x => {
       const ti = tipoInfo(x.tipo), dp = x.l.filter(daPagare).length, spesa = x.l.filter(b => dataRif(b).startsWith(anno)).reduce((t, b) => t + (Number(b.importo) || 0), 0), nv = x.l.some(nuovoPerMe);
+      // a destra la bolletta che conta: la prima da pagare, altrimenti l'ultima; con la sua scadenza
+      const daP = x.l.filter(b => daPagare(b) && b.scadenza).sort((a, b) => a.scadenza.localeCompare(b.scadenza));
+      const rif = daP[0] || [...x.l].sort((a, b) => (b.scadenza || dataRif(b)).localeCompare(a.scadenza || dataRif(a)))[0];
+      const scaduta = rif && daPagare(rif) && rif.scadenza && daysLeft(rif.scadenza) < 0;
+      const quando = !rif ? "" : rif.stato === "cred" ? "rimborso" + (dataRif(rif) ? " del " + fmtDate(dataRif(rif)) : "") : rif.scadenza ? (scaduta ? "scaduta il " : "scad. ") + fmtDate(rif.scadenza) : "senza scadenza";
       return `<div class="entry${nv ? " nuovo" : ""}" data-ente="${esc(x.k)}"><div class="ico" style="background:${ti.bg}">${ti.ic}</div>
-        <div class="txt"><div class="t1">${esc(x.ente)}${nv ? ` <span class="pill nuovo">NUOVO</span>` : ""}</div><div class="t2">${piuCase() && !filtroCasa && x.casa ? esc((casaInfo(x.casa).icona || "🏠") + " " + x.casa) + " · " : ""}${esc(x.tipo || "—")} · ${x.l.length} ${x.l.length === 1 ? "bolletta" : "bollette"}</div></div>
-        <div class="r"><b>${spesa ? esc(euro(spesa)) : "—"}</b><span class="muted">nel ${anno}</span>${dp ? `<br><span class="pill warn">${dp} da pagare</span>` : ""}</div></div>`;
+        <div class="txt"><div class="t1">${esc(x.ente)}${nv ? ` <span class="pill nuovo">NUOVO</span>` : ""}</div><div class="t2">${piuCase() && !filtroCasa && x.casa ? esc((casaInfo(x.casa).icona || "🏠") + " " + x.casa) + " · " : ""}${esc(x.tipo || "—")} · ${x.l.length} ${x.l.length === 1 ? "bolletta" : "bollette"}${spesa ? ` · ${anno}: ${esc(euro(spesa))}` : ""}</div></div>
+        <div class="r"><b>${rif && rif.importo !== "" ? esc(euro(Math.abs(Number(rif.importo)))) : "—"}</b><span class="muted"${scaduta ? ' style="color:var(--bad);font-weight:600"' : ""}>${esc(quando)}</span>${dp ? `<br><span class="pill ${scaduta ? "bad" : "warn"}">${dp} da pagare</span>` : ""}</div></div>`;
     }).join("") || `<div class="card muted">${annoArch ? "Nessuna bolletta nel " + annoArch + "." : `Nessuna bolletta: inizia da Acquisisci${archivioPronto() ? "" : ", dopo aver scelto dove salvare (Impostazioni)"}.`}</div>`;
     document.querySelectorAll("[data-ente]").forEach(e => e.onclick = () => setView("ente", e.dataset.ente));
   };
@@ -3282,8 +3288,8 @@ function renderGuida(){
     ${nota("Se rifai la foto dello stesso prospetto, le rate già salvate non vengono doppiate.")}`),
 
   cap("archivio", "🗂️", "Ritrovare una bolletta", `
-    ${passo(1, "Tocca <b>Archivio</b>: c'è un riquadro per ogni ente, con quante bollette ci sono e quanto hai speso quest'anno.",
-      schermo("Archivio", riga("💡", "#fef3c7", "Enel Energia", "Luce · 6 bollette", "612,30 €", `<small>nel 2026</small>`, true) + riga("🔥", "#fee2e2", "Italgas", "Gas · 6 bollette", "845,10 €", `<small>nel 2026</small>`)))}
+    ${passo(1, "Tocca <b>Archivio</b>: c'è un riquadro per ogni ente. A destra vedi la bolletta <b>da pagare</b> (o l'ultima arrivata) con la sua <b>data di scadenza</b>; se è scaduta la data è in rosso. Sotto il nome c'è quanto hai speso quest'anno.",
+      schermo("Archivio", riga("💡", "#fef3c7", "Enel Energia", "Luce · 6 bollette · 2026: 612,30 €", "98,40 €", `<small>scad. 20/12/2026</small>`, true) + riga("🔥", "#fee2e2", "Italgas", "Gas · 6 bollette · 2026: 845,10 €", "164,20 €", `<small>scad. 15/11/2026</small>`)))}
     ${passo(2, "Tocca un ente per vedere tutte le sue bollette, poi tocca una bolletta per aprire la <b>scheda</b>. Tocca un documento per aprire il PDF.")}
     ${passo(3, "Per cercare scrivi una parola in alto: l'ente, il numero della fattura, l'importo o l'anno (es. <i>enel 2025</i>).")}
     ${passo(4, "Nella scheda trovi: <b>💶 L'ho pagata: segnala</b>, <b>✏️ Modifica</b>, <b>🖨️ Stampa</b>, <b>🗑️ Elimina</b>.")}
