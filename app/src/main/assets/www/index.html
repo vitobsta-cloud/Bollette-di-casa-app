@@ -341,7 +341,7 @@ window.__bridgeCb = (id, ok, payload) => {
 };
 // Il collegamento al NAS ogni tanto scade ("DiskShare has already been closed"): l'app lo riapre da sola e riprova
 async function call(fn, ...args){
-  try{ return await call1(fn, ...args); }
+  try{ const v = await call1(fn, ...args); if(/^nas(WriteText|WriteFile|DeleteFolder)$/.test(fn) && args[1] !== ".ultima-modifica.json") segnaModifica(); return v; }
   catch(e){
     if(/^nas/.test(fn) && /already been closed|DiskShare|Connection.*closed|Broken pipe|reset by peer/i.test(String(e && e.message || e))){
       await new Promise(ok => setTimeout(ok, 400));
@@ -1361,8 +1361,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.37";
+const VERSIONE = "v1.38";
 const CRONOLOGIA = [
+  {v:"v1.38", d:"12/12/2026", n:["Quando una bolletta viene aggiunta, pagata o cambiata da un altro telefono o dal PC, all'apertura dell'app l'elenco si aggiorna subito, senza aspettare.", "Tocca «Aggiornato alle…» in alto per rileggere l'elenco dal NAS quando vuoi."]},
   {v:"v1.37", d:"30/11/2026", n:["Archivio: in ogni fornitore, a destra, ora c'è la bolletta da pagare (o l'ultima) con la sua data di scadenza; se è scaduta la data è in rosso. La spesa dell'anno è scritta sotto il nome del fornitore."]},
   {v:"v1.36", d:"25/11/2026", n:["Grafici → 📋 Riepilogo dell'anno: sotto i grafici trovi quanto hai speso per ogni tipo e fornitore, la differenza con l'anno prima, i rimborsi, cosa resta da pagare e l'elenco di tutte le bollette dell'anno (toccane una per aprirla).", "Con il tasto 🖨️ Stampa / salva PDF il riepilogo diventa un foglio A4: riassunto e grafico dei mesi, poi l'elenco delle bollette. Con «Tutte» le case c'è una parte per ogni casa e il totale di tutte.", "Con «Tutti gli anni» c'è la tabellina con il totale di ogni anno."]},
   {v:"v1.35", d:"23/11/2026", n:["Impostazioni → 🗂️ Cartelle dell'archivio: dove sta l'archivio e com'è ordinato, con un esempio vero. Si sceglie l'ordine: Casa → Fornitore → Anno (consigliato), Casa → Anno → Fornitore, oppure Fornitore → Anno (una sola casa). Cambiando, le bollette già salvate vengono spostate nel nuovo ordine.", "Chi parte da zero sceglie l'ordine al salvataggio della prima bolletta. La scelta vale per tutta la famiglia."]},
@@ -3251,6 +3252,7 @@ function renderGuida(){
     ${passo(2, "Tocca un ente per vedere tutte le sue bollette, poi tocca una bolletta per aprire la <b>scheda</b>. Tocca un documento per aprire il PDF.")}
     ${passo(3, "Per cercare scrivi una parola in alto: l'ente, il numero della fattura, l'importo o l'anno (es. <i>enel 2025</i>).")}
     ${passo(4, "Nella scheda trovi: <b>💶 L'ho pagata: segnala</b>, <b>✏️ Modifica</b>, <b>🖨️ Stampa</b>, <b>🗑️ Elimina</b>.")}
+    ${nota("L'elenco si aggiorna da solo quando apri l'app: se qualcuno ha aggiunto o pagato una bolletta da un altro telefono o dal PC, la vedi subito. Per rileggerlo quando vuoi tocca <b>«Aggiornato alle…»</b> in alto.")}
     ${att("<b>Elimina</b> cancella davvero la cartella con i documenti dal NAS: non si può annullare.")}`),
 
   cap("scadenze", "⏰", "Scadenze, avvisi e «Pagata»", `
@@ -3652,22 +3654,58 @@ if(A && A.setArchivio && archivioScelto()) A.setArchivio(archivioScelto());
    poi, solo se serve, l'aggiornamento dell'elenco in sottofondo. I documenti si scaricano quando li apri. */
 let ultimoPing = 0;
 const AGGIORNA_DOPO_MIN = 30;
-async function collegaArchivio(forzaElenco){
-  if(!archivioPronto()) return;
-  const n = (await allBollette()).length;
-  if(A.nasPing){
-    if(nasState !== "on") setNasState("run");
-    try{ await call("nasPing"); ultimoPing = Date.now(); setNasState("on"); }
-    catch(e){ setNasState("off"); setSync(n ? "old" : "none"); return; }
-  }
-  const vecchio = Date.now() - Date.parse(settings().ultimoAggiornamento || 0) > AGGIORNA_DOPO_MIN * 60 * 1000;
-  if(!vecchio && n) setSync("ok");
-  if(forzaElenco || vecchio || !n){
-    const ok = await refreshFromNas(true);
-    if(ok && ["home","archivio","scadenze","grafici"].includes(current)) setView(current, currentArg, true);
-  }else if(n && (await allBollette()).some(a => a.daCaricare)) uploadPending(true);
+/* «Ultima modifica»: chi cambia l'archivio (telefono o PC) scrive un file piccolo nel NAS;
+   gli altri lo controllano e, se è cambiato, rileggono subito l'elenco. */
+const MARCA_FILE = ".ultima-modifica.json";
+let marcaTimer = null;
+function segnaModifica(){
+  clearTimeout(marcaTimer);
+  marcaTimer = setTimeout(async () => {
+    const t = new Date().toISOString();
+    saveSettings({marcaVista:t});
+    const u = (settings().utente || {}).nome || "";
+    try{ await call1("nasWriteText", "", MARCA_FILE, JSON.stringify({t, da:u, dove:window.SUL_PC ? "PC" : "telefono"})); }catch(e){}
+  }, 1500);
 }
-window.onAndroidResume = () => { if(archivioPronto() && Date.now() - ultimoPing > 5 * 60 * 1000) collegaArchivio(false); };
+async function controllaMarca(){
+  if(!archivioPronto()) return null;
+  try{
+    const b = await call1("nasRead", MARCA_FILE);
+    const m = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0))));
+    if(!m || !m.t || m.t === settings().marcaVista) return null;
+    saveSettings({marcaVista:m.t});
+    return m;
+  }catch(e){ return null; }   // file non ancora creato: niente da fare
+}
+let collegaInCorso = false;
+async function collegaArchivio(forzaElenco, avvisa){
+  if(!archivioPronto() || collegaInCorso) return;
+  collegaInCorso = true;
+  try{
+    const n = (await allBollette()).length;
+    if(A.nasPing){
+      if(nasState !== "on") setNasState("run");
+      try{ await call("nasPing"); ultimoPing = Date.now(); setNasState("on"); }
+      catch(e){ setNasState("off"); setSync(n ? "old" : "none"); if(avvisa) toast("Il NAS non risponde: l'elenco non è stato aggiornato.", true); return; }
+    }
+    const vecchio = Date.now() - Date.parse(settings().ultimoAggiornamento || 0) > AGGIORNA_DOPO_MIN * 60 * 1000;
+    const m = await controllaMarca();
+    if(!vecchio && n && !m && !forzaElenco) setSync("ok");
+    if(forzaElenco || vecchio || !n || m){
+      const ok = await refreshFromNas(true);
+      if(ok && ["home","archivio","scadenze","grafici"].includes(current) && !document.querySelector(".modal")) setView(current, currentArg, true);
+      if(avvisa) toast(ok ? "Elenco aggiornato dal NAS." : "Elenco non aggiornato: il NAS non risponde.", !ok);
+      else if(ok && m && n) toast(`Archivio aggiornato: ci sono modifiche${m.da ? " di " + m.da : ""}${m.dove ? " dal " + m.dove : ""}.`);
+    }else{
+      if(avvisa) toast("L'elenco è già aggiornato.");
+      if(n && (await allBollette()).some(a => a.daCaricare)) uploadPending(true);
+    }
+  }finally{ collegaInCorso = false; }
+}
+window.onAndroidResume = () => { if(archivioPronto() && Date.now() - ultimoPing > 60 * 1000) collegaArchivio(false); };
+// toccando «Aggiornato alle…» si rilegge subito l'elenco dal NAS
+$("#stSync").style.cursor = "pointer"; $("#stSync").title = "Tocca per aggiornare l'elenco";
+$("#stSync").onclick = () => collegaArchivio(true, true);
 setNasState("unknown"); setSync(settings().ultimoAggiornamento ? "old" : "none");
 setView(A && !archivioPronto() ? "impostazioni" : "home");
 bozzaOp("readonly", st => st.get("corrente")).then(b => {
