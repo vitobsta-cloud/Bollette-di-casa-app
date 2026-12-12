@@ -3598,7 +3598,17 @@ function renderImpInfo(){
   $("#iCheck").onclick = () => {
     if(A && A.getPendingUpdate && A.getPendingUpdate()){ updRinviato = false; proponiAggiornamento(); return; }
     if(proponiApk(true)) return;
-    if(A && A.checkUpdateNow){ A.checkUpdateNow(); esito($("#iOut"), null, "Controllo su GitHub…"); setTimeout(() => { if(!document.querySelector(".modal")) esito($("#iOut"), true, "Hai già l'ultima versione."); }, 6000); }
+    if(A && A.checkUpdateNow){
+      // il programma per PC dice com'è andata; il telefono no (dopo 6 secondi senza novità: ultima versione)
+      let risposto = false;
+      window.onControlloAggiornamenti = (e, err) => {
+        risposto = true; if(document.querySelector(".modal") || !$("#iOut")) return;
+        if(e === "errore") esito($("#iOut"), false, (err || "Aggiornamento non scaricato.") + " Controlla la connessione a internet e riprova.");
+        else if(e === "uguale") esito($("#iOut"), true, "Hai già l'ultima versione (" + VERSIONE + ").");
+      };
+      A.checkUpdateNow(); esito($("#iOut"), null, "Controllo su GitHub…");
+      setTimeout(() => { if(!risposto && !document.querySelector(".modal") && $("#iOut")) esito($("#iOut"), true, "Hai già l'ultima versione."); }, risposto === false && window.SUL_PC ? 35000 : 6000);
+    }
     else esito($("#iOut"), true, "Anteprima: nell'app qui controlla se c'è una versione nuova.");
   };
 }

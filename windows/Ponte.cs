@@ -102,7 +102,8 @@ namespace BolletteDiCasa
         public string getPendingUpdate() => Aggiornamenti.InAttesa();
         public void applyUpdate() => f.BeginInvoke((Action)(() => { if (Aggiornamenti.Applica()) f.Ricarica(); }));
         public void checkUpdateNow() => Aggiornamenti.Controlla(f, true);
-        public string erroreAggiornamento() => "";
+        public string erroreAggiornamento() => "";   // (per l'APK: sul PC non serve)
+        public string erroreWeb() => Aggiornamenti.UltimoErrore;
         public void aggiornaRisorsa(string id, string nome) => InSottofondo(id, () => Aggiornamenti.Risorsa(nome));
     }
 }
