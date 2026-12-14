@@ -52,6 +52,10 @@ namespace BolletteDiCasa
         public void nasWriteText(string id, string relDir, string nome, string testo) => InSottofondo(id, () => { Archivio.ScriviTesto(relDir, nome, testo); return "ok"; });
         public void nasDeleteFolder(string id, string relDir) => InSottofondo(id, () => Archivio.EliminaCartella(relDir));
 
+        // ---------- lettura del testo con Windows (foto e PDF scansionati, già trasformati in immagini) ----------
+        public void ocrDati(string id, string b64, string mime) => InSottofondo(id, () => Lettura.Dati(Convert.FromBase64String(b64)));
+        public void ocr(string id, string b64, string mime) => InSottofondo(id, () => Lettura.Righe(Convert.FromBase64String(b64)));
+
         // ---------- file: si aprono con il programma di Windows (PDF in Edge o Acrobat, foto nel visualizzatore) ----------
         public void openFile(string nome, string mime, string b64)
         {

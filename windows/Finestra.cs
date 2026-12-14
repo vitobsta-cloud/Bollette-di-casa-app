@@ -22,7 +22,7 @@ namespace BolletteDiCasa
   if (!window.chrome || !chrome.webview || !chrome.webview.hostObjects) return;
   const h = chrome.webview.hostObjects.sync.ponte;
   const nomi = ['isPC','versionePC','getVersionCode','setArchivio','getNasConfig','setNasConfig','getNasPassword','nasTest','nasPing','nasList','nasRead','nasOpen',
-    'nasWriteFile','nasWriteText','nasDeleteFolder','openFile','saveDownload','getPendingUpdate','applyUpdate','checkUpdateNow','erroreAggiornamento','erroreWeb','aggiornaRisorsa'];
+    'nasWriteFile','nasWriteText','nasDeleteFolder','ocr','ocrDati','openFile','saveDownload','getPendingUpdate','applyUpdate','checkUpdateNow','erroreAggiornamento','erroreWeb','aggiornaRisorsa'];
   const A = {};
   for (const n of nomi) A[n] = (...a) => h[n](...a.map(x => x === undefined || x === null ? '' : x));
   window.AndroidBridge = A;
