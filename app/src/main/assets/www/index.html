@@ -805,6 +805,35 @@ function parseBolletta(text){
   if(/condomin/i.test(T) && !/servizio\s+idrico|ciclo\s+idrico|\bkwh\b|\bsmc\b/i.test(T) && (/prospetto\s+(?:delle\s+)?rate\b|piano\s+(?:delle\s+)?rate\b|riparto\s+rate\b|rate\s+preventivo/i.test(T) || (T.match(/\b\d\s*[aª°à²³è]?\s*rata\b/gi) || []).length >= 3)){
     r.prospettoRate = true; r.tipo = "Condominio"; r.importo = ""; r.scadenza = "";
   }
+  // ---- modello F24 (IMU, TARI pagate con l'F24): niente "ente" della banca o dell'Agenzia delle Entrate ----
+  if(/\bmod(?:ello)?\.?\s*f\s*-?\s*24\b|modello\s+di\s+pagamento\s+unificato|delega\s+irrevocabile|sezione\s+imu/i.test(T)){
+    r.f24 = true;
+    const i0 = T.search(/sezione\s+imu|tributi\s+locali/i), sez = i0 >= 0 ? T.slice(i0, i0 + 700) : T;
+    const imu = /\b39(?:12|13|14|16|18|19|25|30)\b/.test(sez) || /sezione\s+imu|\bimu\b|imposta\s+municipale/i.test(T);
+    const tari = /\b39(?:44|45|50|51|52)\b/.test(sez) || /\btari\b|\btefa\b|rifiuti/i.test(T);
+    r.tipo = tari && !/\b39(?:12|13|14|16|18|19|25|30)\b/.test(sez) ? "Rifiuti (TARI)" : imu ? "IMU" : r.tipo;
+    const cod = sez.match(/\b([A-M])\s?[|I]?\s?(\d)\s?[|I]?\s?(\d)\s?[|I]?\s?(\d)\b/);
+    r.codComune = cod ? cod.slice(1).join("") : "";
+    r.ente = r.codComune ? "Comune (cod. " + r.codComune + ")" : "Comune";
+    // importo: il "saldo finale" è il più grande degli importi scritti
+    const imp = [];
+    for(const m of T.matchAll(/(?:^|[^\d,.])(\d{1,3}(?:\.\d{3})*|\d{1,6}),(\d{2})(?!\d)/g)) imp.push(Number(m[1].replace(/\./g, "")) + Number(m[2]) / 100);
+    const fin = T.match(/saldo\s+finale[\s\S]{0,60}?(\d{1,3}(?:\.\d{3})*|\d{1,6})[,.\s](\d{2})(?!\d)/i);
+    if(fin) imp.push(Number(fin[1].replace(/\./g, "")) + Number(fin[2]) / 100);
+    // lettura rovinata («143,0» o «143 00»): si prova anche così, solo se non c'è niente di meglio
+    if(!imp.length) for(const m of sez.matchAll(/(?:^|[^\d,.])(\d{2,6})(?:,(\d)|\s(\d{2}))(?![\d,])/g)) if(!/^(?:19|20)\d{2}$|^39\d{2}$/.test(m[1])) imp.push(Number(m[1]) + Number(m[2] ? m[2] + "0" : m[3]) / 100);
+    const max = imp.length ? Math.max(...imp) : 0;
+    r.importo = max > 0 ? Math.round(max * 100) / 100 : "";
+    const anno = (sez.match(/\b(20\d{2})\b/) || [])[1] || "";
+    const trib = (sez.match(/\b(39\d{2})\b/) || [])[1] || "";
+    r.note = ["F24", r.tipo === "IMU" ? "IMU" : r.tipo === "Rifiuti (TARI)" ? "TARI" : "", anno, trib ? "codice tributo " + trib : ""].filter(Boolean).join(" · ");
+    r.numero = ""; r.periodoDa = ""; r.periodoA = ""; r.emessa = ""; r.pod = ""; r.codiceCliente = ""; r.consumo = ""; r.unita = ""; r.lettura = ""; r.indirizzo = "";
+    // la scadenza nell'F24 non è scritta: per l'IMU dell'anno in corso si propone 16 giugno (acconto) o 16 dicembre (saldo), da controllare
+    if(!r.scadenza && r.tipo === "IMU"){
+      const oggi = todayISO(), y = anno || oggi.slice(0, 4);
+      if(y === oggi.slice(0, 4)){ r.scadenza = oggi <= y + "-06-16" ? y + "-06-16" : y + "-12-16"; r.scadSuggerita = true; }
+    }
+  }
   // date nel futuro lontano o prima del 2000: scartate
   for(const k of ["scadenza","emessa","periodoDa","periodoA"]) if(r[k] && (r[k] < "2000-01-01" || daysLeft(r[k]) > 400)) r[k] = "";
   if(r.periodoDa && r.periodoA && r.periodoDa > r.periodoA){ const x = r.periodoDa; r.periodoDa = r.periodoA; r.periodoA = x; }
@@ -867,7 +896,28 @@ async function primaPaginaJpeg(b64){
 /* Testo di tutti i documenti: dai PDF veri si legge il testo, le foto e i PDF scansionati passano dall'OCR del telefono */
 // testo "per righe" (come uno scontrino), tenuto da parte per confrontarlo con quello riquadro per riquadro
 let testoRighe = "";
+/* Pagine di un PDF come immagini JPEG (per farle leggere a Windows sul PC) */
+async function pagineJpeg(b64, max = 3){
+  const doc = await apriPdf(b64), out = [];
+  for(let i = 1; i <= Math.min(doc.numPages, max); i++){
+    const page = await doc.getPage(i), v0 = page.getViewport({scale:1}), k = Math.min(3, 2400 / Math.max(v0.width, v0.height));
+    const vp = page.getViewport({scale:k}), c = document.createElement("canvas");
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    await page.render({canvasContext:g, viewport:vp}).promise;
+    out.push(c.toDataURL("image/jpeg", 0.9).split(",")[1]);
+  }
+  try{ doc.destroy(); }catch(e){}
+  return out;
+}
 async function ocrFoto(f){
+  // sul PC legge Windows: i PDF scansionati diventano immagini, una per pagina
+  if(window.SUL_PC){
+    if(!A || !A.ocrDati) throw new Error("Per leggere foto e PDF scansionati sul computer serve il programma aggiornato: scarica di nuovo «Bollette di casa per PC», oppure usa «🌐 Acquisizione con Google».");
+    const pdf = f.mime === "application/pdf", imgs = pdf ? await pagineJpeg(f.data) : [f.data], b = [], rr = [];
+    for(const im of imgs){ const o = JSON.parse(await call("ocrDati", im, pdf ? "image/jpeg" : f.mime)); b.push(o.blocchi || ""); rr.push(o.righe || ""); }
+    return {blocchi:b.join("\n\n"), righe:rr.join("\n\n")};
+  }
   // app nuova: testo riquadro per riquadro + per righe; app vecchia: solo per righe
   if(A && A.ocrDati){
     try{ const o = JSON.parse(await call("ocrDati", f.data, f.mime)); return {blocchi:o.blocchi || "", righe:o.righe || ""}; }catch(e){}
@@ -1361,8 +1411,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.38";
+const VERSIONE = "v1.39";
 const CRONOLOGIA = [
+  {v:"v1.39", d:"14/12/2026", n:["Acquisisci: l'app riconosce il modello F24 (IMU e TARI pagate con l'F24). Prende l'importo del «Saldo finale» e mette il tipo IMU; il fornitore è il Comune (la volta dopo lo ricorda per la stessa casa).", "Nell'F24 la data di scadenza non è scritta: per l'IMU l'app propone il 16 giugno (acconto) o il 16 dicembre (saldo) e ti chiede di controllarla."]},
   {v:"v1.38", d:"12/12/2026", n:["Quando una bolletta viene aggiunta, pagata o cambiata da un altro telefono o dal PC, all'apertura dell'app l'elenco si aggiorna subito, senza aspettare.", "Tocca «Aggiornato alle…» in alto per rileggere l'elenco dal NAS quando vuoi."]},
   {v:"v1.37", d:"30/11/2026", n:["Archivio: in ogni fornitore, a destra, ora c'è la bolletta da pagare (o l'ultima) con la sua data di scadenza; se è scaduta la data è in rosso. La spesa dell'anno è scritta sotto il nome del fornitore."]},
   {v:"v1.36", d:"25/11/2026", n:["Grafici → 📋 Riepilogo dell'anno: sotto i grafici trovi quanto hai speso per ogni tipo e fornitore, la differenza con l'anno prima, i rimborsi, cosa resta da pagare e l'elenco di tutte le bollette dell'anno (toccane una per aprirla).", "Con il tasto 🖨️ Stampa / salva PDF il riepilogo diventa un foglio A4: riassunto e grafico dei mesi, poi l'elenco delle bollette. Con «Tutte» le case c'è una parte per ogni casa e il totale di tutte.", "Con «Tutti gli anni» c'è la tabellina con il totale di ogni anno."]},
@@ -1810,10 +1861,10 @@ function pulsantiLettura(){
   return `<div style="margin-top:12px"><label>Come leggere la bolletta</label>
     <div class="modi">
       <button class="modo" id="mIncolla"><span class="mi">📋</span>Inserisci testo acquisito</button>
-      <button class="modo${tel ? " on" : ""}" id="mTel"><span class="mi">📱</span>Acquisizione interna telefono</button>
+      <button class="modo${tel ? " on" : ""}" id="mTel"><span class="mi">${window.SUL_PC ? "💻" : "📱"}</span>${window.SUL_PC ? "Lettura sul computer" : "Acquisizione interna telefono"}</button>
       <button class="modo${goo ? " on" : ""}${haGoogle() ? "" : " spento"}" id="mGoo"><span class="mi">🌐</span>Acquisizione con Google</button>
     </div>
-    ${tel ? `<div class="bmodo">📱 <b>Telefono:</b> legge la foto o il PDF qui sul telefono, senza internet e senza limiti.</div>` : ""}
+    ${tel ? (window.SUL_PC ? `<div class="bmodo">💻 <b>Computer:</b> Windows legge la foto o il PDF qui sul PC, senza internet e senza limiti.</div>` : `<div class="bmodo">📱 <b>Telefono:</b> legge la foto o il PDF qui sul telefono, senza internet e senza limiti.</div>`) : ""}
     ${goo ? `<div class="bmodo">🌐 <b>Google:</b> rilegge la bolletta online (gratis, circa 20 al giorno)${tel ? " e la confronta con il telefono: i dati diversi diventano <b>gialli</b>" : ""}.</div>` : ""}
     ${!tel && !goo ? `<div class="bmodo att">⚠️ Nessuna lettura accesa: tocca 📱 o 🌐, oppure scrivi tu i dati.</div>` : ""}</div>`;
 }
@@ -1880,7 +1931,7 @@ async function doLeggi(testoIncollato){
     if(r.prospettoRate){ delete r.prospettoRate; r.tipo = ""; }
     dubbiLettura = {}; modoLettura = "telefono";
     if(!testoIncollato && docs.length && usaGoogle()){
-      msg(telDati ? "Letta sul telefono ✓ · controllo anche con Google…" : "Leggo con Google…");
+      msg(telDati ? (window.SUL_PC ? "Letta sul computer ✓" : "Letta sul telefono ✓") + " · controllo anche con Google…" : "Leggo con Google…");
       try{
         const on = await Promise.race([geminiRead(await perGoogle(docs)), new Promise((_, no) => setTimeout(() => no(new Error("Google non ha risposto in tempo")), 75000))]);
         if(telDati){ const x = incrocia(r, on); r = x.r; dubbiLettura = x.dubbi; modoLettura = "incrocio"; }
@@ -1903,13 +1954,19 @@ async function doLeggi(testoIncollato){
     if(!draft._edit) draft.datiAuto = true;
     let casaTrovata = "";
     if(!draft.casa && caseCasa().length){ const g = await indovinaCasa(draft); if(g){ draft.casa = g.casa; casaTrovata = g.perche; } }
+    // F24: il Comune si prende dall'ultima bolletta dello stesso tipo della stessa casa (il codice letto può essere sbagliato)
+    if(r.f24 && !draft._edit && /^Comune( \(|$)/.test(draft.ente || "")){
+      const prima = (await allBollette()).filter(b => b.tipo === draft.tipo && (!draft.casa || b.casa === draft.casa) && b.ente && !/^Comune( \(|$)/.test(b.ente)).sort((a, b) => (b.scadenza || "").localeCompare(a.scadenza || ""))[0];
+      if(prima) draft.ente = prima.ente;
+    }
     await renderAcquisisci();
     const manca = [!draft.ente && "ente", !draft.importo && "importo", !draft.scadenza && draft.stato !== "cred" && "scadenza"].filter(Boolean);
     const nd = Object.keys(dubbiLettura).length;
-    const comeL = modoLettura === "incrocio" ? " (telefono + Google)" : modoLettura === "google" ? " (con Google)" : modoLettura === "telefono" ? " (telefono)" : " (" + esc(modoLettura) + ")";
+    const comeL = modoLettura === "incrocio" ? " (telefono + Google)" : modoLettura === "google" ? " (con Google)" : modoLettura === "telefono" ? (window.SUL_PC ? " (computer)" : " (telefono)") : " (" + esc(modoLettura) + ")";
     $("#leggiStatus").innerHTML = (manca.length === 3 || !trovati.length ? "⚠️ Ho letto poco o niente" + comeL + ": controlla la foto (dritta, intera, con luce) e riprova, oppure scrivi tu i dati." : "✅ Dati compilati" + comeL + ": controllali prima di salvare.")
       + (nd ? ` <b>Controlla i campi in giallo</b>: le due letture non erano d'accordo.` : "")
       + (manca.length && trovati.length ? `<div class="g-nota att" style="margin-top:8px">⚠️ Non ho trovato: <b>${manca.join(", ")}</b>. Scrivilo tu guardando la bolletta.</div>` : "")
+      + (r.f24 ? `<div class="g-nota att" style="margin-top:8px">🧾 È un <b>modello F24</b>${r.tipo ? " (" + esc(r.tipo) + ")" : ""}.${r.scadSuggerita && draft.scadenza === r.scadenza ? ` Nell'F24 la data di scadenza non è scritta: ho messo il <b>${esc(fmtDate(r.scadenza))}</b>, ${r.scadenza.slice(5) === "06-16" ? "la scadenza dell'acconto IMU" : "la scadenza del saldo IMU"}. Se non è giusta, correggila.` : ""}${/^Comune \(cod/.test(draft.ente || "") ? ` Scrivi il nome del Comune al posto di «${esc(draft.ente)}» (la volta dopo lo metto io).` : ""}</div>` : "")
       + (draft.stato === "cred" ? `<div class="g-nota" style="margin-top:8px">💚 È una bolletta <b>a credito</b> (rimborso): l'ho segnata «A credito», non c'è niente da pagare.</div>` : "")
       + (forseDom ? `<div class="g-nota" style="margin-top:8px">💡 Nella bolletta c'è una frase sull'addebito in conto. L'ho lasciata <b>da pagare</b>. Solo se sei sicuro che si paga da sola, tocca «Domiciliata».</div>` : "")
       + (modoLettura.startsWith("solo telefono") ? ` <button class="btn small" id="bRiprovaOn">🔄 Riprova online</button>` : "");
@@ -3234,7 +3291,8 @@ function renderGuida(){
     ${passo(3, "Sotto <b>Pagamento</b> scegli: <b>Da pagare</b>, <b>Domiciliata</b> (si paga da sola sul conto), <b>Già pagata</b> o <b>💚 A credito</b> (bolletta di rimborso: l'importo si scrive senza il meno). L'app parte sempre da «Da pagare»: «Domiciliata» lo scegli tu.",
       `<div class="g-row"><span class="g-radio on g-tocca">Da pagare</span><span class="g-radio">Domiciliata</span><span class="g-radio">Già pagata</span></div>`)}
     ${passo(4, "In fondo vedi in quale cartella verrà salvata, per esempio <b>Casa mia / Enel Energia - Luce / 2026 / 2026_12_05 scad. 87,40€</b>. In alto, sotto <b>Casa</b>, puoi cambiare la casa.")}
-    ${nota("Se la stessa bolletta è già nell'archivio, l'app te lo dice prima di salvarla due volte.")}`),
+    ${nota("Se la stessa bolletta è già nell'archivio, l'app te lo dice prima di salvarla due volte.")}
+    ${nota("<b>IMU e TARI con il modello F24</b>: acquisisci l'F24 come una bolletta. L'app prende l'importo del «Saldo finale» e mette il tipo IMU (o TARI). Nell'F24 la scadenza non è scritta: per l'IMU l'app propone il <b>16 giugno</b> (acconto) o il <b>16 dicembre</b> (saldo), controllala. La prima volta scrivi il nome del Comune; le volte dopo lo mette l'app.")}`),
 
   cap("rate", "🏢", "Le rate del condominio", `
     <p>L'amministratore manda un <b>prospetto</b> con tutti i condòmini e le rate dell'anno. Da pagare sono solo le <b>4 colonne delle rate</b> (1ª, 2ª, 3ª, 4ª) con le loro date.</p>
