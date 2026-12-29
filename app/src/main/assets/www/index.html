@@ -525,19 +525,30 @@ const TIPI_VEICOLO = [
   {k:"Assicurazione", ic:"🛡️", bg:"#dcfce7", u:"", veicolo:true, mesi:12},
   {k:"Revisione", ic:"🔧", bg:"#fef3c7", u:"", veicolo:true, mesi:24}];
 const TIPI_VEICOLI = {auto:{ic:"🚗", t:"Auto"}, camper:{ic:"🚐", t:"Camper"}, scooter:{ic:"🛵", t:"Scooter"}};
+/* documenti personali: per persona, avviso 60 giorni prima della scadenza */
+const TIPI_DOC = [
+  {k:"Carta d'identità", ic:"🪪", bg:"#e0f2fe", u:"", doc:true},
+  {k:"Patente", ic:"🚦", bg:"#fef3c7", u:"", doc:true},
+  {k:"Passaporto", ic:"🛂", bg:"#ede9fe", u:"", doc:true},
+  {k:"Tessera sanitaria", ic:"💳", bg:"#dcfce7", u:"", doc:true},
+  {k:"Altro documento", ic:"📄", bg:"#f1f5f9", u:"", doc:true}];
+const GIORNI_PRIMA_DOC = 60;
 const GIORNI_PRIMA_VEICOLI = 30;
 const ALIAS_TIPI = {"telefono e internet":"Telefono", "imu comunale":"IMU", "imu e tasse":"IMU", "rifiuti tari":"Rifiuti (TARI)", "tari":"Rifiuti (TARI)", "rifiuti":"Rifiuti (TARI)"};
 /* tipi: quelli di base + quelli aggiunti dall'utente (case.json) + Altro, sempre per ultimo */
-const tipi = () => TIPI_BASE.concat(TIPI_VEICOLO).concat((settings().tipiExtra || []).map(t => ({k:t.k, ic:t.ic || "📄", bg:"#f1f5f9", u:"", extra:true}))).concat([TIPO_ALTRO]);
+const tipi = () => TIPI_BASE.concat(TIPI_VEICOLO, TIPI_DOC).concat((settings().tipiExtra || []).map(t => ({k:t.k, ic:t.ic || "📄", bg:"#f1f5f9", u:"", extra:true}))).concat([TIPO_ALTRO]);
 const normTipo = t => { const x = String(t || "").trim(), a = ALIAS_TIPI[x.toLowerCase()]; return a || (tipi().find(y => y.k.toLowerCase() === x.toLowerCase()) || {}).k || x; };
 const tipoInfo = t => { const n = normTipo(t); return tipi().find(x => x.k === n) || Object.assign({}, TIPO_ALTRO, n ? {k:n} : {}); };
 /* ---------- Case ---------- */
 const caseCasa = () => settings().case || [];
-const soloCase = () => caseCasa().filter(c => !c.veicolo);
+const soloCase = () => caseCasa().filter(c => !c.veicolo && !c.persona);
+const persone = () => caseCasa().filter(c => c.persona);
+const isPersona = nome => !!nome && caseCasa().some(c => c.nome === nome && c.persona);
+const docB = b => /^Documenti\//.test(b.cartella || "") || isPersona(b.casa);
 const veicoli = () => caseCasa().filter(c => c.veicolo).sort((a, b) => !!a.venduto - !!b.venduto);
 const isVeicolo = nome => !!nome && caseCasa().some(c => c.nome === nome && c.veicolo);
 const tipoVeicolo = t => TIPI_VEICOLO.some(x => x.k === normTipo(t));
-const tipiPer = casa => isVeicolo(casa) ? TIPI_VEICOLO.concat([TIPO_ALTRO]) : tipi().filter(t => !t.veicolo);
+const tipiPer = casa => isVeicolo(casa) ? TIPI_VEICOLO.concat([TIPO_ALTRO]) : tipi().filter(t => !t.veicolo && !t.doc);
 // giorni di preavviso: i veicoli un mese prima, le bollette come scelto negli Avvisi
 const sogliaGiorni = b => isVeicolo(b.casa) || tipoVeicolo(b.tipo) ? GIORNI_PRIMA_VEICOLI : 7;
 const piuCase = () => caseCasa().length > 1;
@@ -553,6 +564,11 @@ function newDraft(){
 /* Stato di una bolletta: {cls, label, giorni, pagata} */
 function statoInfo(b){
   if(b.stato === "cred") return {cls:"pag", label:"A credito (rimborso)", pagata:true};
+  if(b.stato === "doc"){
+    if(!b.scadenza) return {cls:"none", label:"Senza scadenza", giorni:null};
+    const gd = daysLeft(b.scadenza);
+    return gd < 0 ? {cls:"bad", label:"Scaduto il " + fmtDate(b.scadenza), giorni:gd} : gd <= GIORNI_PRIMA_DOC ? {cls:"warn", label:`Scade tra ${gd} ${gd === 1 ? "giorno" : "giorni"}: da rinnovare`, giorni:gd} : {cls:"fut", label:"Valido fino al " + fmtDate(b.scadenza), giorni:gd};
+  }
   if(b.stato !== "pag" && futuraVenduto(b)) return {cls:"none", label:"🔑 Veicolo venduto: non più da pagare", giorni:null};
   if(b.sospesaIl) return {cls:"warn", label:"⏸️ Sospesa dal " + fmtDate(b.sospesaIl) + (b.previsto ? ": data del rinnovo da ricalcolare" : ""), giorni:null, pagata:b.stato === "pag"};
   if(b.stato === "pag") return {cls:"pag", label:"Pagata" + (b.pagataIl ? " il " + fmtDate(b.pagataIl) : ""), pagata:true};
@@ -565,11 +581,12 @@ function statoInfo(b){
   if(b.previsto) return {cls:"fut", label:"Prevista per il " + fmtDate(b.scadenza), giorni:g};
   return {cls:"fut", label:"Da pagare entro il " + fmtDate(b.scadenza), giorni:g};
 }
-const daPagare = b => b.stato !== "pag" && b.stato !== "dom" && b.stato !== "cred" && !futuraVenduto(b) && !b.sospesaIl;
+const daPagare = b => b.stato !== "pag" && b.stato !== "dom" && b.stato !== "cred" && b.stato !== "doc" && !futuraVenduto(b) && !b.sospesaIl;
+const docInScadenza = b => b.stato === "doc" && b.scadenza && daysLeft(b.scadenza) <= GIORNI_PRIMA_DOC && !casaInfo(b.casa).ritirato;
 // veicolo venduto: niente scadenze future o previste (restano solo gli arretrati già scaduti)
 const futuraVenduto = b => !!b.casa && !!casaInfo(b.casa).venduto && (b.previsto || !b.scadenza || daysLeft(b.scadenza) >= 0);
 const urgente = b => daPagare(b) && b.scadenza && daysLeft(b.scadenza) <= sogliaGiorni(b);
-const nomeEnte = b => [b.ente || "Ente sconosciuto", b.tipo ? normTipo(b.tipo) : ""].filter(Boolean).join(" - ");
+const nomeEnte = b => isPersona(b.casa) ? (normTipo(b.tipo) || "Documento") : [b.ente || "Ente sconosciuto", b.tipo ? normTipo(b.tipo) : ""].filter(Boolean).join(" - ");
 /* Ordine delle cartelle dell'archivio: cfa = Casa/Fornitore/Anno (predefinito), caf = Casa/Anno/Fornitore, fa = Fornitore/Anno (senza casa) */
 const ORDINI = {
   cfa:{t:"Casa → Fornitore → Anno", d:"Apri il fornitore e trovi i suoi anni.", ic:"🏠"},
@@ -581,6 +598,7 @@ function percorsoIn(ordine, casa, enteCartella, anno, ultima){
   const c = casa ? safeName(casa) : "";
   // veicoli: niente cartella dell'anno (l'anno è già nel nome), così restano 4 livelli come le case: telefono e PC leggono fino a 4
   if(c && isVeicolo(casa)) return ["Veicoli", c, enteCartella].concat(ultima).join("/");
+  if(c && isPersona(casa)) return ["Documenti", c, enteCartella].concat(ultima).join("/");
   const p = ordine === "caf" ? [c, anno, enteCartella] : ordine === "fa" ? [enteCartella, anno] : [c, enteCartella, anno];
   return p.filter(Boolean).concat(ultima).join("/");
 }
@@ -599,7 +617,7 @@ const annoBolletta = b => { const u = (b.cartella || "").split("/").filter(Boole
 const percorsoGiusto = b => { const u = (b.cartella || "").split("/").filter(Boolean).pop() || "", an = annoBolletta(b); return /^\d{4}$/.test(an) ? percorsoIn(ordineCartelle(), b.casa, safeName(nomeEnte(b)), an, u) : b.cartella; };
 // quello che sta nella cartella Veicoli non si sposta mai come una bolletta di casa (anche se il veicolo non è ancora nell'elenco)
 const nelleCartelleVeicoli = b => /^Veicoli\//.test(b.cartella || "");
-const daSistemare = b => !b.daCaricare && !!b.cartella && !(nelleCartelleVeicoli(b) && !isVeicolo(b.casa)) && percorsoGiusto(b) !== b.cartella;
+const daSistemare = b => !b.daCaricare && !!b.cartella && !(nelleCartelleVeicoli(b) && !isVeicolo(b.casa)) && !(/^Documenti\//.test(b.cartella) && !isPersona(b.casa)) && percorsoGiusto(b) !== b.cartella;
 const inCartellaAnno = b => !daSistemare(b);
 const descrPeriodo = b => b.periodoDa && b.periodoA ? `${fmtDate(b.periodoDa)} – ${fmtDate(b.periodoA)}` : b.periodoDa ? "dal " + fmtDate(b.periodoDa) : "";
 const MESI = ["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
@@ -1162,7 +1180,7 @@ function entryFromFolder(f){
   // Casa/Ente - Tipo/data  (oppure, prima delle case: Ente - Tipo/data)
   // qualunque ordine: Casa/Fornitore/Anno/data, Casa/Anno/Fornitore/data, Fornitore/Anno/data, oppure senza anno (archivi vecchi)
   let parts = f.path.split("/").filter(Boolean); const last = parts[parts.length - 1] || "";
-  if(parts[0] === "Veicoli" && parts.length >= 3) parts = parts.slice(1);   // Veicoli/Camper Ducato AB123CD/Regione Lombardia - Bollo/2026_01_31 …
+  if((parts[0] === "Veicoli" || parts[0] === "Documenti") && parts.length >= 3) parts = parts.slice(1);   // Veicoli/Camper Ducato AB123CD/Regione Lombardia - Bollo/2026_01_31 …
   const sopra = parts.slice(0, -1).filter(x => !/^\d{4}$/.test(x));
   const primo = sopra.length ? sopra[sopra.length - 1] : "", casaCartella = sopra.length > 1 ? sopra[0] : "";
   const b = newDraft(); delete b.pendingFiles;
@@ -1490,7 +1508,7 @@ async function spostaBolletta(b, campi, avanza){
 let current = "";
 const TITOLI_V = {veicoli:"🚗 Veicoli", acquisisci:"🚗 Acquisisci", scadenze:"🚗 Scadenze", grafici:"🚗 Spese veicoli", archivio:"🚗 Archivio veicoli", impVeicoli:"I miei veicoli", impVeicolo:"Veicolo"};
 const TIPI_PLURALE = {Bollo:"🚘 Bolli", Assicurazione:"🛡️ Assicurazioni", Revisione:"🔧 Revisioni"};
-const TITOLI = {home:"Bollette di casa", veicoli:"🚗 Veicoli", vTipo:"Veicoli", acquisisci:"Acquisisci", archivio:"Archivio", ente:"Archivio", scadenze:"Scadenze", impostazioni:"Impostazioni", dettaglio:"Bolletta", grafici:"Grafici",
+const TITOLI = {home:"Bollette di casa", bollette:"🧾 Bollette", documenti:"📁 Documenti", docScheda:"Documento", docModifica:"Documento", docPersone:"Persone", veicoli:"🚗 Veicoli", vTipo:"Veicoli", acquisisci:"Acquisisci", archivio:"Archivio", ente:"Archivio", scadenze:"Scadenze", impostazioni:"Impostazioni", dettaglio:"Bolletta", grafici:"Grafici",
   impDest:"Dove salvare", impAvvisi:"Avvisi di scadenza", impLett:"Lettura bollette", impBackup:"Backup e catalogo", impInfo:"Informazioni", impStampa:"Stampa",
   impUtenti:"Utenti di casa", impUtente:"Utente", impCase:"Le mie case", impCasa:"Casa", impTipi:"Tipi di bolletta", impCartelle:"Cartelle dell'archivio", impVeicoli:"I miei veicoli", impVeicolo:"Veicolo", impRicevute:"Importa ricevute", invito:"Entra con un invito", guida:"Guida all'uso"};
 let currentArg, navStack = [];
@@ -1500,8 +1518,9 @@ function setView(v, arg, isBack){
     else if(current && !(current === v && currentArg === arg)) navStack.push({v:current, arg:currentArg, amb:ambito});
   }
   const ambPrima = ambito;
-  if(v === "home") ambito = "case";
+  if(v === "home" || v === "bollette") ambito = "case";
   else if(v === "veicoli" || v === "vTipo" || v === "impVeicoli" || v === "impVeicolo") ambito = "veicoli";
+  else if(v === "documenti" || v === "docScheda" || v === "docModifica" || v === "docPersone") ambito = "documenti";
   if(ambito !== ambPrima) filtroCasa = "";
   current = v; currentArg = arg;
   $("#hTitle").textContent = ambito === "veicoli" && TITOLI_V[v] ? TITOLI_V[v] : v === "vTipo" ? (TIPI_PLURALE[arg] || "Veicoli") : TITOLI[v] || "Bollette di casa";
@@ -1512,7 +1531,7 @@ function setView(v, arg, isBack){
   window.scrollTo(0, 0);
   return ({home:renderHome, acquisisci:renderAcquisisci, archivio:renderArchivio, ente:renderEnte, scadenze:renderScadenze, impostazioni:renderImpostazioni, dettaglio:renderDettaglio, grafici:renderGrafici,
     impDest:renderImpDest, impAvvisi:renderImpAvvisi, impLett:renderImpLett, impBackup:renderImpBackup, impInfo:renderImpInfo, impStampa:renderImpStampa,
-    impUtenti:renderImpUtenti, impUtente:renderImpUtente, impCase:renderImpCase, impCasa:renderImpCasa, impTipi:renderImpTipi, impCartelle:renderImpCartelle, impVeicoli:renderImpVeicoli, impVeicolo:renderImpVeicolo, veicoli:renderVeicoli, vTipo:renderVTipo, impRicevute:renderImpRicevute, invito:renderInvito, guida:renderGuida})[v](arg);
+    impUtenti:renderImpUtenti, impUtente:renderImpUtente, impCase:renderImpCase, impCasa:renderImpCasa, impTipi:renderImpTipi, impCartelle:renderImpCartelle, impVeicoli:renderImpVeicoli, impVeicolo:renderImpVeicolo, veicoli:renderVeicoli, vTipo:renderVTipo, bollette:renderBollette, documenti:renderDocumenti, docScheda:renderDocScheda, docModifica:renderDocModifica, docPersone:renderDocPersone, impRicevute:renderImpRicevute, invito:renderInvito, guida:renderGuida})[v](arg);
 }
 $("#hBack").onclick = () => window.onAndroidBack();
 $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric", month:"long", year:"numeric"});
@@ -1520,8 +1539,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.55";
+const VERSIONE = "v1.56";
 const CRONOLOGIA = [
+  {v:"v1.56", d:"29/12/2026", n:["Home nuova con quattro tasti: 🧾 Bollette (dentro Acquisisci, Archivio, Scadenze, Grafici), 🚗 Veicoli, 📁 Documenti, ⚙️ Impostazioni.", "📁 Documenti: carta d'identità, patente, passaporto, tessera sanitaria per ogni persona, con le foto e l'avviso 60 giorni prima della scadenza."]},
   {v:"v1.55", d:"29/12/2026", n:["Assicurazioni dei veicoli: «⏸️ Polizza sospesa: segnala» con la data di sospensione (il rinnovo previsto resta in attesa, senza avvisi) e «▶️ Riattiva la polizza», che sposta la scadenza in avanti dei giorni di sospensione."]},
   {v:"v1.54", d:"29/12/2026", n:["Bolli, Assicurazioni, Revisioni: se in alto hai scelto un veicolo, «Acquisisci» parte già con quel veicolo."]},
   {v:"v1.53", d:"29/12/2026", n:["Veicoli venduti: nessuna scadenza futura (bollo, revisione, assicurazione) in Scadenze, nei conteggi e negli avvisi. Restano visibili solo gli arretrati già scaduti."]},
@@ -1647,14 +1667,35 @@ function showCronologia(){
 function bindFooter(){ const b = $("#verBtn"); if(b) b.onclick = showCronologia; }
 function tile(v, ic, bg, t1, t2, extra){ return `<div class="tile" data-v="${v}"><div class="ic" style="background:${bg}">${ic}</div><div class="tx"><div class="t1">${t1}${extra || ""}</div><div class="t2">${t2}</div></div><div class="chev">›</div></div>`; }
 async function renderHome(){
-  const tutteB = await allBollette(), list = tutteB.filter(b => !veicoloB(b)), anno = new Date().getFullYear();
+  const tutteB = await allBollette(), bol = tutteB.filter(b => !veicoloB(b) && !docB(b));
+  const urg = bol.filter(urgente).length, dp = bol.filter(b => daPagare(b) && !(b.previsto && b.scadenza && daysLeft(b.scadenza) > sogliaGiorni(b)));
+  const vArr = tutteB.filter(b => veicoloB(b) && urgente(b) && !(b.previsto && daysLeft(b.scadenza) > sogliaGiorni(b))).length;
+  const dScad = tutteB.filter(docInScadenza).length;
+  const nuovi = bol.filter(nuovoPerMe), daChi = [...new Set(nuovi.map(a => a.aggiuntoDa).filter(Boolean))];
+  const oggi = new Date().toLocaleDateString("it-IT", {weekday:"long", day:"numeric", month:"long", year:"numeric"}).replace(/^\w|\s\w/g, c => c.toUpperCase());
+  const tot = dp.reduce((t, b) => t + (Number(b.importo) || 0), 0);
+  $("#view").innerHTML = `
+    ${nasBanner()}
+    <div class="hero"><div class="logo">${LOGO_SVG}</div><div class="day">${esc(oggi)}</div></div>
+    ${nuovi.length ? `<div class="banner info" id="bNuovi" style="cursor:pointer"><div>🆕 <b>${nuovi.length} ${nuovi.length > 1 ? "nuove bollette" : "nuova bolletta"} da ${esc(daChi.join(" e "))}</b><br><small>tocca per vederle</small></div></div>` : ""}
+    ${tile("bollette", "🧾", "#ccfbf1", "Bollette", dp.length ? `Da pagare: ${dp.length} ${dp.length === 1 ? "bolletta" : "bollette"}${tot ? " · " + euro(tot) : ""}` : "Acquisisci, archivio, scadenze, grafici", urg ? `<span class="cnt" style="background:var(--bad)">${urg}</span>` : "")}
+    ${tile("veicoli", "🚗", "#fef3c7", "Veicoli", "Bolli, assicurazioni e revisioni", vArr ? `<span class="cnt" style="background:var(--warn, #d97706)">${vArr}</span>` : "")}
+    ${tile("documenti", "📁", "#e0e7ff", "Documenti", "Carta d'identità, patente, passaporto, tessera sanitaria", dScad ? `<span class="cnt" style="background:var(--warn, #d97706)">${dScad}</span>` : "")}
+    ${tile("impostazioni", "⚙️", "#ece7f4", "Impostazioni", "Archivio, avvisi, utenti di casa, guida")}
+    ${footerHTML()}`;
+  document.querySelectorAll(".tile").forEach(t => t.onclick = () => setView(t.dataset.v));
+  bindFooter();
+  if($("#bNuovi")) $("#bNuovi").onclick = () => { ambito = "case"; setView("archivio", {nuovi:true}); };
+  if(updInAttesa) setTimeout(proponiAggiornamento, 300);
+}
+async function renderBollette(){
+  const tutteB = await allBollette(), list = tutteB.filter(b => !veicoloB(b) && !docB(b)), anno = new Date().getFullYear();
   // le scadenze previste lontane (bollo dell'anno prossimo…) non contano ancora tra quelle da pagare
   const dp = list.filter(b => daPagare(b) && !(b.previsto && b.scadenza && daysLeft(b.scadenza) > sogliaGiorni(b))), tot = dp.reduce((t, b) => t + (Number(b.importo) || 0), 0);
   const urg = list.filter(urgente).length, scad = dp.filter(b => b.scadenza && daysLeft(b.scadenza) < 0).length;
   const dom = list.filter(b => b.stato === "dom" && b.scadenza && daysLeft(b.scadenza) >= 0).length;
   const spesaDi = l => l.filter(b => dataRif(b).startsWith(String(anno))).reduce((t, b) => t + (Number(b.importo) || 0), 0);
   const spesa = spesaDi(list);
-  const vArr = tutteB.filter(b => isVeicolo(b.casa) && urgente(b) && !(b.previsto && daysLeft(b.scadenza) > sogliaGiorni(b))).length;
   const nDaCaricare = list.filter(a => a.daCaricare).length;
   const nuovi = list.filter(nuovoPerMe), daChi = [...new Set(nuovi.map(a => a.aggiuntoDa).filter(Boolean))];
   const oggi = new Date().toLocaleDateString("it-IT", {weekday:"long", day:"numeric", month:"long", year:"numeric"}).replace(/^\w|\s\w/g, c => c.toUpperCase());
@@ -1670,14 +1711,10 @@ async function renderHome(){
     ${tile("archivio", "🗂️", "#e6eef8", "Archivio", piuCase() ? "Le bollette divise per casa e fornitore" : "Le bollette divise per fornitore", nuovi.length ? `<span class="cnt" style="background:#e5484d">${nuovi.length}</span>` : "")}
     ${tile("scadenze", "⏰", "#f8e6dc", "Scadenze", "Bollette da pagare e avvisi", urg ? `<span class="cnt" style="background:var(--bad)">${urg}</span>` : "")}
     ${tile("grafici", "📊", "#e8f4f1", "Grafici", "Spese e consumi nel tempo")}
-    ${tile("veicoli", "🚗", "#fef3c7", "Veicoli", "Bolli, assicurazioni e revisioni", vArr ? `<span class="cnt" style="background:var(--warn, #d97706)">${vArr}</span>` : "")}
-    ${tile("impostazioni", "⚙️", "#ece7f4", "Impostazioni", "Archivio, avvisi, utenti di casa, guida")}
-    ${footerHTML()}`;
+`;
   document.querySelectorAll(".tile").forEach(t => t.onclick = () => { if(t.dataset.v === "acquisisci"){ apriAcquisisci("case"); return; } setView(t.dataset.v); });
   document.querySelectorAll("[data-go]").forEach(x => x.onclick = e => { e.preventDefault(); setView(x.dataset.go); });
-  bindFooter();
   if($("#bNuovi")) $("#bNuovi").onclick = () => setView("archivio", {nuovi:true});
-  if(updInAttesa) setTimeout(proponiAggiornamento, 300);
 }
 function nasBanner(){
   if(!A) return `<div class="banner warn"><div>Anteprima nel browser: il collegamento al NAS funziona solo nell'app Android.</div></div>`;
@@ -1730,7 +1767,7 @@ async function renderAcquisisci(edit){
     ${draft.rate ? cardRate() : ""}
     <div class="card${vuota || draft.rate ? " hidden" : ""}" id="formCard">
       <h2>${isEdit ? "Dati" : "2. Controlla i dati"}</h2>
-      ${caseCasa().length ? `<label>Casa</label><div class="seg" id="segCasa">${caseCasa().map(c => `<button data-c="${esc(c.nome)}"${c.nome === draft.casa ? ' class="on"' : ""}>${esc(c.icona || "🏠")} ${esc(c.nome)}</button>`).join("")}</div><div id="casaNota"></div>` : ""}
+      ${caseCasa().length ? `<label>${ambito === "veicoli" ? "Veicolo" : "Casa"}</label><div class="seg" id="segCasa">${(ambito === "veicoli" ? veicoli() : soloCase()).map(c => `<button data-c="${esc(c.nome)}"${c.nome === draft.casa ? ' class="on"' : ""}>${esc(c.icona || "🏠")} ${esc(c.nome)}</button>`).join("")}</div><div id="casaNota"></div>` : ""}
       <div class="row">
         <div><label>Ente (fornitore)</label><input id="fEnte" list="dlEnti" autocomplete="off"></div>
         <div><label>Tipo</label><select id="fTipo"><option value=""></option>${opt(tipiPer(draft.casa).map(t => t.k).concat(draft.tipo && !tipiPer(draft.casa).some(t => t.k === normTipo(draft.tipo)) ? [draft.tipo] : []), normTipo(draft.tipo))}</select></div>
@@ -2219,7 +2256,7 @@ function bindChipsCase(ridisegna){ document.querySelectorAll("[data-fc]").forEac
 /* due sezioni separate: le bollette delle case e i veicoli (bolli, assicurazioni, revisioni) */
 let ambito = "case";
 const veicoloB = b => isVeicolo(b.casa) || nelleCartelleVeicoli(b);
-const nellAmbito = b => ambito === "veicoli" ? veicoloB(b) : !veicoloB(b);
+const nellAmbito = b => ambito === "veicoli" ? veicoloB(b) : ambito === "documenti" ? docB(b) : !veicoloB(b) && !docB(b);
 const nellaCasa = b => nellAmbito(b) && (!filtroCasa || b.casa === filtroCasa);
 const pillCasa = b => piuCase() && b.casa ? `<span class="pill casa">${esc(casaInfo(b.casa).icona || "🏠")} ${esc(b.casa)}</span> ` : "";
 let annoArch = "", ultimoAutoAgg = 0;
@@ -2302,11 +2339,12 @@ async function renderEnte(k){
 }
 function entryHTML(a){
   const s = statoInfo(a), ti = tipoInfo(a.tipo), nv = nuovoPerMe(a);
-  const sotto = /rata/i.test(a.numero || "") && normTipo(a.tipo) === "Condominio" ? a.numero : (periodoBreve(a) || a.tipo || "");
+  const isDoc = a.stato === "doc";
+  const sotto = isDoc ? [a.numero ? "n. " + a.numero : "", a.ente].filter(Boolean).join(" · ") : /rata/i.test(a.numero || "") && normTipo(a.tipo) === "Condominio" ? a.numero : (periodoBreve(a) || a.tipo || "");
   return `<div class="entry${nv ? " nuovo" : ""}" data-id="${esc(a.id)}"><div class="ico" style="background:${ti.bg}">${ti.ic}</div>
-    <div class="txt"><div class="t1">${esc(a.ente || "(senza ente)")}${nv ? ` <span class="pill nuovo">NUOVO</span>` : ""}</div>
+    <div class="txt"><div class="t1">${esc(isDoc ? normTipo(a.tipo) || "Documento" : a.ente || "(senza ente)")}${nv ? ` <span class="pill nuovo">NUOVO</span>` : ""}</div>
       <div class="t2">${pillCasa(a)}<span class="sotto2">${esc(sotto)}${piuUtenti() && a.aggiuntoDa ? " · da " + esc(a.aggiuntoDa) : ""}</span></div></div>
-    <div class="r"><b>${a.previsto && euro(a.importo) ? "≈ " : ""}${esc(euro(a.importo) || "—")}</b>${bollinoScadenza(a, s)}${a.previsto ? `<br><span class="pill">🔮 prevista</span>` : ""}${a.daCaricare ? `<br><span class="pill up">⏳ da caricare</span>` : ""}</div></div>`;
+    <div class="r"><b>${a.stato === "doc" ? "" : (a.previsto && euro(a.importo) ? "≈ " : "") + esc(euro(a.importo) || "—")}</b>${bollinoScadenza(a, s)}${a.previsto ? `<br><span class="pill">🔮 prevista</span>` : ""}${a.daCaricare ? `<br><span class="pill up">⏳ da caricare</span>` : ""}</div></div>`;
 }
 /* Bollino a destra: sempre con la data, e sotto quanto manca */
 function bollinoScadenza(a, s){
@@ -2318,6 +2356,7 @@ function bollinoScadenza(a, s){
   else if(a.stato === "cred"){ riga1 = "💚 A credito"; riga2 = "rimborso"; }
   else if(futuraVenduto(a)){ riga1 = "🔑 Venduto"; riga2 = "non più da pagare"; }
   else if(a.sospesaIl){ riga1 = "⏸️ Sospesa"; riga2 = "dal " + fmtDate(a.sospesaIl); }
+  else if(a.stato === "doc"){ const gd = d ? daysLeft(a.scadenza) : null; riga1 = d ? (gd < 0 ? "Scaduto " + d : "Scade " + d) : "Senza scadenza"; riga2 = gd === null ? "" : gd < 0 ? "da rinnovare" : gd <= GIORNI_PRIMA_DOC ? `tra ${gd} giorni: rinnova` : ""; }
   else if(!d){ riga1 = "Da pagare"; riga2 = "scadenza mancante"; }
   else{
     const g = s.giorni;
@@ -2332,6 +2371,7 @@ function bindEntries(){ document.querySelectorAll(".entry[data-id]").forEach(e =
 async function renderDettaglio(id){
   const a = await getBolletta(id);
   if(!a){ setView("archivio"); return; }
+  if(a.stato === "doc" || docB(a)){ ambito = "documenti"; return renderDocScheda(id); }
   if(nuovoPerMe(a)) segnaVisto(a.id);
   const s = statoInfo(a), files = documenti(a).map(f => ({...f, nas:true})).concat((a.pendingFiles || []).filter(f => !isRicevuta(f.name)).map(f => ({...f, local:true})));
   const ric = ricevute(a).map(f => ({...f, nas:true})).concat((a.pendingFiles || []).filter(f => isRicevuta(f.name)).map(f => ({...f, local:true})));
@@ -2649,7 +2689,7 @@ function descrBolletta(b){
   return [b.ente || "(senza ente)", b.casa, euro(b.importo), b.scadenza ? "scad. " + fmtDate(b.scadenza) : "", b.stato === "pag" ? "pagata" + (b.pagataIl ? " il " + fmtDate(b.pagataIl) : "") : "da pagare", haRicevuta(b) ? "ha già una ricevuta" : ""].filter(Boolean).join(" · ");
 }
 async function abbinaRicevute(){
-  const tutte = (await allBollette()).filter(b => !b.daCaricare && puoModificare(b) && b.stato !== "cred");
+  const tutte = (await allBollette()).filter(b => !b.daCaricare && puoModificare(b) && b.stato !== "cred" && b.stato !== "doc");
   for(const x of impRic){
     if(x.letto) continue;
     const cand = tutte.map(b => ({b, p:punteggioRicevuta(b, x)})).filter(c => c.p > 0).sort((a, b) => b.p - a.p);
@@ -2750,9 +2790,11 @@ function syncReminders(){
   if(!A || !A.setReminders) return;
   const s = settings();
   allBollette().then(list => {
+    const docs = list.filter(b => b.stato === "doc" && b.scadenza && daysLeft(b.scadenza) >= -60 && daysLeft(b.scadenza) <= GIORNI_PRIMA_DOC + 5)
+      .map(b => ({id:b.id, ente:"🪪 " + (normTipo(b.tipo) || "Documento") + " di " + b.casa, tipo:"da rinnovare", importo:"", scadenza:b.scadenza, stato:"da", giorniPrima:GIORNI_PRIMA_DOC, documento:true}));
     const r = list.filter(b => (b.stato === "da" || b.stato === "dom" || !b.stato) && !futuraVenduto(b) && !b.sospesaIl && b.scadenza && daysLeft(b.scadenza) >= -60 && daysLeft(b.scadenza) <= 60 + (isVeicolo(b.casa) ? GIORNI_PRIMA_VEICOLI : 0))
       .map(b => ({id:b.id, ente:b.ente || "Bolletta", tipo:isVeicolo(b.casa) ? normTipo(b.tipo) + " · " + b.casa : piuCase() && b.casa ? b.casa : normTipo(b.tipo), importo:(b.previsto ? "circa " : "") + (euro(b.importo) || ""), scadenza:b.scadenza, stato:b.stato === "dom" ? "dom" : "da",
-        giorniPrima:isVeicolo(b.casa) || tipoVeicolo(b.tipo) ? GIORNI_PRIMA_VEICOLI : Number(s.giorniPrima) || 5}));
+        giorniPrima:isVeicolo(b.casa) || tipoVeicolo(b.tipo) ? GIORNI_PRIMA_VEICOLI : Number(s.giorniPrima) || 5})).concat(docs);
     A.setReminders(JSON.stringify(r), JSON.stringify({giorniPrima:Number(s.giorniPrima) || 5, giornoStesso:s.giornoStesso !== false, scaduteOgniGiorno:s.scaduteOgniGiorno !== false, domiciliate:s.domiciliate === "no" ? "no" : "info"}));
   });
 }
@@ -3281,7 +3323,7 @@ function renderImpostazioni(){
   $("#view").innerHTML = `
     ${!me && !archivioPronto() ? `<div class="banner info"><div>📨 Qualcuno di casa ti ha mandato un invito?</div><button class="btn small" onclick="setView('invito')">Ho un invito</button></div>` : ""}
     ${rigaMenu("guida", "📖", "#fdf0dc", "Guida all'uso", "Come usare l'app, passo per passo, con le immagini")}
-    ${rigaMenu("impCase", "🏠", "#e0f2fe", "Le mie case", caseCasa().length ? esc(caseCasa().map(c => c.nome).join(", ")) : "Nessuna casa: aggiungi la prima")}
+    ${rigaMenu("impCase", "🏠", "#e0f2fe", "Le mie case", soloCase().length ? esc(soloCase().map(c => c.nome).join(", ")) : "Nessuna casa: aggiungi la prima")}
     ${rigaMenu("impTipi", "🏷️", "#fef3c7", "Tipi di bolletta", esc(tipi().filter(t => t.k !== "Altro").map(t => t.k).join(", ")))}
     ${gest ? rigaMenu("impDest", "📁", "#e6eef8", "Dove salvare le bollette", esc(descrDestinazione())) : ""}
     ${rigaMenu("impCartelle", "🗂️", "#fff7ed", "Cartelle dell'archivio", esc(ORDINI[ordineCartelle()].t))}
@@ -3552,6 +3594,147 @@ async function renderVTipo(tipo){
   bindEntries(); bindChipsCase(() => renderVTipo(tipo));
   document.querySelectorAll("[data-pay]").forEach(b => b.onclick = async e => { e.stopPropagation(); const a = await getBolletta(b.dataset.pay); if(a) dialogoPagata(a); });
   if($("#vtAcq")) $("#vtAcq").onclick = () => apriAcquisisci("veicoli", t.k, filtroCasa);
+}
+/* =========================================================
+   DOCUMENTI PERSONALI (per persona; avviso 60 giorni prima della scadenza)
+   ========================================================= */
+let docPersona = "";
+async function renderDocumenti(){
+  const pp = persone(), all = (await allBollette()).filter(docB);
+  if(docPersona && !pp.some(p => p.nome === docPersona)) docPersona = "";
+  const vis = pp.filter(p => !docPersona || p.nome === docPersona);
+  const scad = all.filter(docInScadenza).sort((a, b) => a.scadenza.localeCompare(b.scadenza));
+  $("#view").innerHTML = `
+    <div class="hero"><div class="logo" style="font-size:42px;display:flex;align-items:center;justify-content:center;background:#e0e7ff;border-radius:18px;width:64px;height:64px;margin:0 auto">📁</div>
+      <div class="sum" style="margin-top:8px">${scad.length ? `<b style="color:var(--bad)">Da rinnovare</b>: ${scad.length} (entro ${GIORNI_PRIMA_DOC} giorni o già scaduti)` : `Nessun documento in scadenza nei prossimi ${GIORNI_PRIMA_DOC} giorni`}</div></div>
+    ${!pp.length ? `<div class="card"><h2>👤 Prima di tutto: le persone</h2><p class="muted">I documenti si dividono per persona (Vito, Silvia, mamma…). Aggiungi la prima.</p><div class="btns"><button class="btn primary" id="dPers">➕ Aggiungi una persona</button></div></div>` : `
+    <div class="chips">${[{nome:"", t:"Tutti"}].concat(pp).map(p => `<button class="chip${docPersona === p.nome ? " on" : ""}" data-dp="${esc(p.nome)}">${p.t ? p.t : "👤 " + esc(p.nome)}</button>`).join("")}</div>
+    ${puo("aggiungere") ? `<div class="btns" style="margin:0 0 6px"><button class="btn primary" id="dNuovo">➕ Aggiungi un documento</button><button class="btn" id="dPers">👤 Persone</button></div>` : ""}
+    ${scad.length && !docPersona ? `<div class="sec">⚠️ Da rinnovare</div>` + scad.map(entryHTML).join("") : ""}
+    ${vis.map(p => { const l = all.filter(b => b.casa === p.nome).sort((a, b) => (TIPI_DOC.findIndex(t => t.k === normTipo(a.tipo)) - TIPI_DOC.findIndex(t => t.k === normTipo(b.tipo))) || (b.scadenza || "").localeCompare(a.scadenza || ""));
+      return `<div class="sec">👤 ${esc(p.nome)}</div>` + (l.map(entryHTML).join("") || `<div class="card muted">Nessun documento per ${esc(p.nome)}.</div>`); }).join("")}`}`;
+  bindEntries();
+  document.querySelectorAll("[data-dp]").forEach(b => b.onclick = () => { docPersona = b.dataset.dp; renderDocumenti(); });
+  if($("#dNuovo")) $("#dNuovo").onclick = () => setView("docModifica", {nuovo:true, persona:docPersona});
+  if($("#dPers")) $("#dPers").onclick = () => setView("docPersone");
+}
+async function renderDocScheda(id){
+  const a = await getBolletta(id); if(!a){ setView("documenti"); return; }
+  const s = statoInfo(a), ti = tipoInfo(a.tipo), files = documenti(a).map(f => ({...f, nas:true})).concat((a.pendingFiles || []).map(f => ({...f, local:true})));
+  const kv = (k, v) => v ? `<div class="kvr"><span>${k}</span><b>${v}</b></div>` : "";
+  $("#hTitle").textContent = (normTipo(a.tipo) || "Documento") + " · " + a.casa;
+  $("#view").innerHTML = `<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+        <div><div class="imp">${ti.ic} ${esc(normTipo(a.tipo) || "Documento")}</div><div class="muted">👤 ${esc(a.casa)}</div></div>
+        <span class="pill ${s.cls}" style="font-size:12.5px">${esc(s.label)}</span></div>
+      ${a.daCaricare ? `<p><span class="pill up">⏳ da caricare nell'archivio</span></p>` : ""}
+      <div style="margin-top:8px">
+      ${kv("Numero", esc(a.numero))}
+      ${kv("Rilasciato da", esc(a.ente))}
+      ${kv("Rilasciato il", a.emessa ? fmtDate(a.emessa) : "")}
+      ${kv("Scadenza", a.scadenza ? fmtDate(a.scadenza) : "nessuna")}
+      ${kv("Cartella", esc(a.cartella.replace(/\//g, " / ")))}
+      </div>
+      ${a.note ? `<label>Note</label><div style="white-space:pre-wrap">${esc(a.note)}</div>` : ""}
+      ${a.scadenza ? `<p class="muted" style="margin-top:10px">🔔 L'avviso arriva ${GIORNI_PRIMA_DOC} giorni prima della scadenza.</p>` : ""}
+      <label>Foto e PDF (tocca per aprire)</label>
+      <div class="thumbs" id="dsThumbs">${files.map((f, i) => `<div class="thumb" data-i="${i}">${f.local && f.mime.startsWith("image/") ? `<img src="${dataUrl(f)}">` : (isImg(f.name) ? "🖼️" : "📄") + "<br>" + esc(f.name.slice(0, 22))}</div>`).join("") || `<span class="muted">Nessuna foto: aggiungila con Modifica.</span>`}</div>
+      <div class="btns">${puoModificare(a) ? `<button class="btn" id="dsEdit">✏️ Modifica</button>` : ""}${puo("eliminare") ? `<button class="btn danger" id="dsDel">🗑️ Elimina</button>` : ""}</div>
+    </div>`;
+  $("#dsThumbs").querySelectorAll(".thumb").forEach(t => t.onclick = async () => {
+    const f = files[+t.dataset.i]; if(f.local){ vediDocumento(f); return; }
+    t.style.opacity = .5;
+    try{ if(isImg(f.name)) vediDocumento({name:f.name, mime:mimeOf(f.name), data:await call("nasRead", a.cartella + "/" + f.name)}); else await call("nasOpen", a.cartella + "/" + f.name); }catch(e){ toast(e.message, true); }
+    t.style.opacity = 1;
+  });
+  if($("#dsEdit")) $("#dsEdit").onclick = () => setView("docModifica", {id:a.id});
+  if($("#dsDel")) $("#dsDel").onclick = async () => {
+    if(!(await conferma(`Eliminare ${normTipo(a.tipo) || "il documento"} di ${a.casa}?\n\nVengono cancellate anche le sue foto e i PDF. Non si può annullare.`, "Elimina", true))) return;
+    try{ if(!a.daCaricare) await call("nasDeleteFolder", a.cartella); await delBolletta(a.id); if(A && A.annullaNotifica) A.annullaNotifica(a.id); syncReminders(); toast("Eliminato."); window.onAndroidBack(); }catch(e){ toast(e.message, true); }
+  };
+}
+async function renderDocModifica(arg){
+  arg = arg || {};
+  const vecchio = arg.id ? await getBolletta(arg.id) : null;
+  const d = vecchio ? JSON.parse(JSON.stringify(vecchio)) : Object.assign(newDraft(), {casa:arg.persona || (persone().length === 1 ? persone()[0].nome : ""), tipo:"Carta d'identità", stato:"doc"});
+  delete d.pendingFiles; const nuovi = [];
+  const pp = persone();
+  const disegna = () => {
+    $("#view").innerHTML = `<div class="card"><h2>${vecchio ? "✏️ Modifica documento" : "➕ Nuovo documento"}</h2>
+      <label>Di chi è?</label><div class="seg" id="dmPers">${pp.map(p => `<button data-p="${esc(p.nome)}"${p.nome === d.casa ? ' class="on"' : ""}${vecchio && p.nome !== d.casa ? " disabled" : ""}>👤 ${esc(p.nome)}</button>`).join("")}</div>
+      <label>Che documento è?</label><div class="seg" id="dmTipo">${TIPI_DOC.map(t => `<button data-t="${esc(t.k)}"${t.k === normTipo(d.tipo) ? ' class="on"' : ""}>${t.ic} ${esc(t.k)}</button>`).join("")}</div>
+      <label>Numero del documento</label><input id="dmNum" value="${esc(d.numero || "")}" autocapitalize="characters" autocomplete="off">
+      <label>Rilasciato da (es. Comune di Montichiari, Motorizzazione)</label><input id="dmEnte" value="${esc(d.ente || "")}" autocomplete="off">
+      <div class="row"><div><label>Rilasciato il</label><input type="date" id="dmRil" value="${esc(d.emessa || "")}"></div><div><label>Scadenza</label><input type="date" id="dmScad" value="${esc(d.scadenza || "")}"></div></div>
+      <p class="muted" style="margin:4px 0 0">🔔 Con la scadenza l'avviso arriva ${GIORNI_PRIMA_DOC} giorni prima.</p>
+      <label>Note</label><textarea id="dmNote" rows="2">${esc(d.note || "")}</textarea>
+      <label>Foto e PDF (fronte, retro…)</label>
+      <div class="thumbs">${documenti(d).map(f => `<div class="thumb">${isImg(f.name) ? "🖼️" : "📄"}<br>${esc(f.name.slice(0, 22))}</div>`).join("")}${nuovi.map((f, i) => `<div class="thumb">${f.mime.startsWith("image/") ? `<img src="${dataUrl(f)}">` : "📄<br>" + esc(f.name.slice(0, 22))}<button data-x="${i}">✕</button></div>`).join("")}</div>
+      <div class="btns"><button class="btn" data-k="cam">📷 Foto</button><button class="btn" data-k="img">🖼️ ${window.SUL_PC ? "Immagine" : "Galleria"}</button><button class="btn" data-k="pdf">📄 PDF</button></div>
+      <div class="btns"><button class="btn primary" id="dmSalva">💾 Salva</button></div><div id="dmOut"></div></div>`;
+    const leggi = () => { d.numero = $("#dmNum").value.trim(); d.ente = $("#dmEnte").value.trim(); d.emessa = $("#dmRil").value; d.scadenza = $("#dmScad").value; d.note = $("#dmNote").value.trim(); };
+    document.querySelectorAll("#dmPers [data-p]").forEach(b => b.onclick = () => { leggi(); d.casa = b.dataset.p; disegna(); });
+    document.querySelectorAll("#dmTipo [data-t]").forEach(b => b.onclick = () => { leggi(); d.tipo = b.dataset.t; disegna(); });
+    document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { leggi(); nuovi.splice(+b.dataset.x, 1); disegna(); });
+    document.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
+      leggi();
+      const inp = document.createElement("input"); inp.type = "file"; inp.className = "hidden"; inp.multiple = b.dataset.k !== "cam";
+      inp.accept = b.dataset.k === "pdf" ? "application/pdf" : "image/*"; if(b.dataset.k === "cam") inp.capture = "environment";
+      inp.onchange = async () => { for(const f of [...inp.files]){ try{ nuovi.push(await prepareFile(f)); }catch(e){ toast("Non riesco a leggere " + (f.name || "il file"), true); } } inp.remove(); disegna(); };
+      document.body.appendChild(inp); inp.click();
+    });
+    $("#dmSalva").onclick = async () => {
+      leggi(); const o = $("#dmOut");
+      if(!d.casa){ esito(o, false, "Scegli di chi è il documento."); return; }
+      if(d.scadenza && d.emessa && d.scadenza < d.emessa){ esito(o, false, "La scadenza è prima del rilascio: controlla le date."); return; }
+      if(!archivioPronto()){ esito(o, false, "Serve l'archivio raggiungibile (a casa o con la VPN)."); return; }
+      $("#dmSalva").disabled = true; esito(o, null, "Salvo…");
+      try{
+        d.stato = "doc"; d.importo = "";
+        const me = io(), ora = new Date().toISOString();
+        if(!vecchio){
+          if(me){ d.aggiuntoDa = me.nome; d.aggiuntoDaId = me.id; d.aggiuntoIl = ora; }
+          const tutte = await allBollette(); let base = folderFor(d), c = base, k = 2;
+          if(!d.scadenza && !d.emessa) base = c = base.replace(/\/[^/]*$/, "/" + todayISO().replace(/-/g, "_") + " senza scadenza");
+          while(tutte.some(x => x.cartella.toLowerCase() === c.toLowerCase())) c = `${base} (${k++})`;
+          d.cartella = d.id = c; d.files = [];
+        }else if(me){ d.modificatoDa = me.nome; d.modificatoIl = ora; }
+        const tipoN = safeName(normTipo(d.tipo) || "documento").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+        let n = documenti(d).length;
+        for(const f of nuovi){
+          n++; const nome = `${tipoN}_${n}.${f.mime === "application/pdf" ? "pdf" : "jpg"}`;
+          const used = await call("nasWriteFile", d.cartella, nome, f.data);
+          d.files = (d.files || []).concat([{name:used, size:Math.round(f.data.length * 0.75)}]);
+        }
+        await call("nasWriteText", d.cartella, INFO_FILE, infoJSON(d)); d.hasInfo = true; d.daCaricare = false;
+        await putBolletta(d); syncReminders();
+        toast(`✅ ${normTipo(d.tipo)} di ${d.casa} salvat${/carta|patente|tessera/i.test(d.tipo) ? "a" : "o"}.`);
+        navStack = navStack.filter(x => x.v !== "docModifica");
+        setView("docScheda", d.id, true);
+      }catch(e){ esito(o, false, e.message); $("#dmSalva").disabled = false; }
+    };
+  };
+  if(!pp.length){ setView("docPersone"); return; }
+  disegna();
+}
+async function renderDocPersone(){
+  const pp = persone(), all = (await allBollette()).filter(docB), gest = puo("gestire") || !io();
+  $("#view").innerHTML = `<div class="card"><h2>👤 Persone</h2>
+      <p class="muted">Ogni persona ha la sua cartella in <b>Documenti</b> sul NAS.</p>
+      ${pp.map(p => { const n = all.filter(b => b.casa === p.nome).length; return `<div class="kvr"><span>👤 ${esc(p.nome)}</span><b class="muted">${n} ${n === 1 ? "documento" : "documenti"}${gest && !n ? ` <button class="btn small danger" data-rp="${esc(p.nome)}">Togli</button>` : ""}</b></div>`; }).join("") || `<p class="muted">Nessuna persona ancora.</p>`}
+    </div>
+    ${gest ? `<div class="card"><h2>➕ Aggiungi una persona</h2><label>Nome (es. Vito, Silvia, Mamma)</label><input id="ppNome" autocomplete="off"><div class="btns"><button class="btn primary" id="ppAdd">💾 Aggiungi</button></div><div id="ppOut"></div></div>` : ""}`;
+  if($("#ppAdd")) $("#ppAdd").onclick = async () => {
+    const nome = safeName($("#ppNome").value), o = $("#ppOut");
+    if(!nome){ esito(o, false, "Scrivi il nome."); return; }
+    if(caseCasa().some(c => c.nome.toLowerCase() === nome.toLowerCase())){ esito(o, false, "C'è già una casa, un veicolo o una persona con questo nome."); return; }
+    if(!archivioPronto()){ esito(o, false, "Serve l'archivio raggiungibile."); return; }
+    try{ await scriviCase(caseCasa().concat([{id:nuovoId(), nome, persona:true, icona:"👤"}])); toast("👤 " + nome + " aggiunto."); renderDocPersone(); }catch(e){ esito(o, false, e.message); }
+  };
+  document.querySelectorAll("[data-rp]").forEach(b => b.onclick = async () => {
+    if(!(await conferma(`Togliere ${b.dataset.rp} dalle persone?`, "Togli"))) return;
+    try{ await scriviCase(caseCasa().filter(c => c.nome !== b.dataset.rp)); renderDocPersone(); }catch(e){ toast(e.message, true); }
+  });
 }
 /* ---------- I miei veicoli: stanno in case.json insieme alle case, con veicolo = auto | camper | scooter ---------- */
 async function renderImpVeicoli(){
@@ -3843,6 +4026,12 @@ function renderGuida(){
       `<div class="g-card" style="max-width:320px"><b>Bolletta da pagare: Italgas (Gas)</b><small>64,20 € · scade lunedì 24/11 (tra 3 giorni)</small><div class="g-row"><span class="g-btn g-tocca">SEGNA PAGATA</span><span class="g-btn">APRI</span></div></div>`)}
     ${passo(5, "I giorni dell'avviso si cambiano in <b>Impostazioni → Avvisi di scadenza</b>.")}
     ${nota("Le bollette <b>domiciliate</b> si pagano da sole: l'app non chiede di segnarle come pagate e manda solo un avviso il giorno prima dell'addebito (si può spegnere).")}`),
+
+  cap("documenti", "📁", "Documenti personali", `
+    ${passo(1, "Nella Home tocca <b>📁 Documenti</b> → <b>👤 Persone</b> e aggiungi chi c'è in casa (Vito, Silvia, Mamma…).")}
+    ${passo(2, "Tocca <b>➕ Aggiungi un documento</b>: scegli la persona e il tipo (🪪 carta d'identità, 🚦 patente, 🛂 passaporto, 💳 tessera sanitaria), scrivi numero, rilascio e <b>scadenza</b>, e aggiungi le foto del fronte e del retro (o il PDF).")}
+    ${passo(3, "L'avviso arriva <b>" + GIORNI_PRIMA_DOC + " giorni prima</b> della scadenza: c'è il tempo per prendere l'appuntamento in Comune o in Motorizzazione. In alto compaiono i documenti <b>da rinnovare</b>.")}
+    ${nota("Quando rinnovi un documento, aggiungi quello nuovo: quello vecchio resta nell'archivio come «Scaduto».")}`),
 
   cap("veicoli", "🚗", "Veicoli: bollo, assicurazione, revisione", `
     ${nota("I veicoli hanno la <b>loro sezione</b>: nella Home tocca <b>🚗 Veicoli</b>. Dentro trovi Acquisisci, 🚘 Bolli, 🛡️ Assicurazioni, 🔧 Revisioni, Scadenze e Spese. Nelle Bollette ci sono solo le bollette di casa.")}
