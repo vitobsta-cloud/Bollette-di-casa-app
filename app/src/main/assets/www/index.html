@@ -490,7 +490,7 @@ const tipoInfo = t => { const n = normTipo(t); return tipi().find(x => x.k === n
 /* ---------- Case ---------- */
 const caseCasa = () => settings().case || [];
 const soloCase = () => caseCasa().filter(c => !c.veicolo);
-const veicoli = () => caseCasa().filter(c => c.veicolo);
+const veicoli = () => caseCasa().filter(c => c.veicolo).sort((a, b) => !!a.venduto - !!b.venduto);
 const isVeicolo = nome => !!nome && caseCasa().some(c => c.nome === nome && c.veicolo);
 const tipoVeicolo = t => TIPI_VEICOLO.some(x => x.k === normTipo(t));
 const tipiPer = casa => isVeicolo(casa) ? TIPI_VEICOLO.concat([TIPO_ALTRO]) : tipi().filter(t => !t.veicolo);
@@ -1144,6 +1144,7 @@ async function refreshFromNas(quiet){
     setNasState("on"); setSync("ok");
     if(keep.length) await uploadPending(true);
     await leggiCase();
+    await addebitiVeicoli();
     syncReminders();
     await aggiornaUtenti();
     if(current === "home") renderHome();
@@ -1462,8 +1463,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.46";
+const VERSIONE = "v1.47";
 const CRONOLOGIA = [
+  {v:"v1.47", d:"29/12/2026", n:["Veicoli domiciliati: dopo il giorno dell'addebito il bollo risulta pagato da solo e si crea quello dell'anno dopo, sempre domiciliato.", "I miei veicoli: «🔑 Venduto» per tenere in archivio i veicoli venduti senza creare nuove scadenze."]},
   {v:"v1.46", d:"29/12/2026", n:["Le voci create dalla sola ricevuta (senza scadenza) contano nell'anno del pagamento, in Archivio e nei Grafici."]},
   {v:"v1.45", d:"29/12/2026", n:["App del telefono 2.1: la notifica di bollo, assicurazione e revisione arriva 30 giorni prima della scadenza (le bollette restano come scelto negli Avvisi)."]},
   {v:"v1.44", d:"29/12/2026", n:["🚗 Veicoli in una sezione tutta loro: nella Home il riquadro «Veicoli» con Acquisisci, 🚘 Bolli, 🛡️ Assicurazioni, 🔧 Revisioni, Scadenze e Spese. Nelle bollette (Archivio, Scadenze, Grafici) ci sono solo le bollette di casa."]},
@@ -1760,7 +1762,7 @@ async function renderAcquisisci(edit){
 function cardCasa(){
   const l = ambito === "veicoli" ? [] : soloCase(), vv = ambito === "veicoli" ? veicoli() : [];
   if(ambito === "veicoli" && !vv.length) return `<div class="card" id="cardCasa"><h2>🚗 Prima di tutto: il veicolo</h2><p class="muted">Aggiungi l'auto, il camper o lo scooter con la sua targa.</p><div class="btns"><button class="btn primary" onclick="setView('impVeicolo','')">➕ Aggiungi un veicolo</button></div></div>`;
-  const riga = c => `<button class="bigpick" data-casa="${esc(c.nome)}"><span class="ic" style="background:${c.veicolo ? "#fef3c7" : "#e0f2fe"}">${esc(c.icona || "🏠")}</span><span><span class="t1">${esc(c.nome)}</span>${c.indirizzo ? `<br><span class="t2">${esc(c.indirizzo)}</span>` : c.veicolo ? `<br><span class="t2">${esc((TIPI_VEICOLI[c.veicolo] || {}).t || "Veicolo")} · bollo, assicurazione, revisione</span>` : ""}</span></button>`;
+  const riga = c => `<button class="bigpick" data-casa="${esc(c.nome)}"><span class="ic" style="background:${c.veicolo ? "#fef3c7" : "#e0f2fe"}">${esc(c.icona || "🏠")}</span><span><span class="t1">${esc(c.nome)}</span>${c.indirizzo ? `<br><span class="t2">${esc(c.indirizzo)}</span>` : c.veicolo ? `<br><span class="t2">${esc((TIPI_VEICOLI[c.veicolo] || {}).t || "Veicolo")}${c.venduto ? " · 🔑 venduto" : " · bollo, assicurazione, revisione"}</span>` : ""}</span></button>`;
   if(vv.length) return `<div class="card" id="cardCasa"><h2>🚗 Per quale veicolo?</h2>${vv.map(riga).join("")}<p class="muted" style="margin-top:12px">Per aggiungere un veicolo: 🚗 Veicoli → <b>I miei veicoli</b>.</p></div>`;
   if(!l.length) return `<div class="card" id="cardCasa"><h2>🏠 Prima di tutto: la tua casa</h2>
     <p class="muted">Le bollette si dividono per casa (la tua, quella della mamma…). Scrivi il nome della prima casa: diventa la sua cartella nell'archivio. Le altre le aggiungi quando vuoi da Impostazioni → Le mie case.</p>
@@ -2407,7 +2409,7 @@ function aggiungiMesi(iso, m){
   return `${Y}-${String(M).padStart(2, "0")}-${String(fine).padStart(2, "0")}`;
 }
 async function creaPrevista(a){
-  if(!isVeicolo(a.casa) || !tipoVeicolo(a.tipo) || a.stato !== "pag") return null;
+  if(!isVeicolo(a.casa) || !tipoVeicolo(a.tipo) || a.stato !== "pag" || casaInfo(a.casa).venduto) return null;
   const t = TIPI_VEICOLO.find(x => x.k === normTipo(a.tipo));
   let prossima = "";
   if(t.k === "Assicurazione" && a.periodoA && a.periodoA > todayISO()) prossima = a.periodoA;
@@ -2418,11 +2420,15 @@ async function creaPrevista(a){
     prossima = aggiungiMesi(base, mesi);
   }
   if(prossima <= todayISO()) return null;
+  // il periodo di validità del bollo successivo, se quello pagato lo aveva
+  const pDa = a.periodoDa ? aggiungiMesi(a.periodoDa, t.k === "Assicurazione" ? 0 : t.mesi) : "", pA = a.periodoA ? aggiungiMesi(a.periodoA, t.k === "Assicurazione" ? 0 : t.mesi) : "";
   const tutte = await allBollette();
   if(tutte.some(b => b.id !== a.id && b.casa === a.casa && normTipo(b.tipo) === t.k && b.scadenza && giorniTra(b.scadenza, prossima) <= 45)) return null;
   const n = newDraft(); delete n.pendingFiles;
-  Object.assign(n, {casa:a.casa, ente:a.ente, tipo:t.k, importo:Number(a.importo) > 0 ? a.importo : "", scadenza:prossima, stato:"da", previsto:true, codiceCliente:a.codiceCliente || "",
-    note:`Prevista dall'app dopo il pagamento del ${fmtDate(a.pagataIl || a.scadenza)}. L'importo è quello dell'ultima volta: controllalo quando arriva il documento.`, files:[], pendingFiles:[]});
+  const dom = a.pagataCon === "Domiciliazione";
+  Object.assign(n, {casa:a.casa, ente:a.ente, tipo:t.k, importo:Number(a.importo) > 0 ? a.importo : "", scadenza:prossima, stato:dom ? "dom" : "da", previsto:true, codiceCliente:a.codiceCliente || "",
+    note:`Prevista dall'app dopo il pagamento del ${fmtDate(a.pagataIl || a.scadenza)}${dom ? " (domiciliato: si pagherà da solo sul conto)" : ""}. L'importo è quello dell'ultima volta: controllalo quando arriva il documento.`,
+    periodoDa:t.k === "Bollo" ? pDa : "", periodoA:t.k === "Bollo" ? pA : "", files:[], pendingFiles:[]});
   const me = io(); if(me){ n.aggiuntoDa = me.nome; n.aggiuntoDaId = me.id; n.aggiuntoIl = new Date().toISOString(); }
   let c = folderFor(n); const base = c; let k = 2;
   while(tutte.some(x => x.cartella.toLowerCase() === c.toLowerCase())) c = `${base} (${k++})`;
@@ -2430,6 +2436,18 @@ async function creaPrevista(a){
   try{ if(!archivioPronto()) throw new Error("archivio"); await writeToNas(n); }catch(e){ n.daCaricare = true; }
   await putBolletta(n); syncReminders();
   return n;
+}
+/* Veicoli domiciliati: passato il giorno dell'addebito, il bollo risulta pagato da solo e si crea quello successivo (domiciliato anche lui) */
+async function addebitiVeicoli(){
+  if(!archivioPronto()) return;
+  const l = (await allBollette()).filter(b => b.stato === "dom" && isVeicolo(b.casa) && !b.daCaricare && b.scadenza && daysLeft(b.scadenza) < 0);
+  for(const b of l){
+    try{
+      await cambiaStato(b, {stato:"pag", pagataIl:b.scadenza, pagataCon:"Domiciliazione", previsto:"", note:((b.note ? b.note + "\n" : "") + "Segnata pagata in automatico dopo l'addebito sul conto (domiciliazione).").trim()});
+      await creaPrevista(b);
+    }catch(e){}
+  }
+  if(l.length) toast(`🏦 ${l.length === 1 ? "1 pagamento domiciliato segnato pagato" : l.length + " pagamenti domiciliati segnati pagati"} (veicoli).`);
 }
 async function avvisaPrevista(a){
   const n = await creaPrevista(a); if(!n) return;
@@ -3431,7 +3449,7 @@ async function renderImpVeicoli(){
   const l = veicoli(), tutte = await allBollette(), gest = puo("gestire") || !io();
   $("#view").innerHTML = `<div class="card"><h2>🚗 I miei veicoli</h2>
       <p class="muted">Per ogni veicolo archivi <b>🚘 bollo</b>, <b>🛡️ assicurazione</b> e <b>🔧 revisione</b>, con le ricevute. Sul NAS stanno nella cartella <b>Veicoli</b>. L'avviso arriva <b>${GIORNI_PRIMA_VEICOLI} giorni prima</b> della scadenza.</p>
-      ${l.map(c => { const n = tutte.filter(b => b.casa === c.nome && !b.previsto).length; return `<div class="entry" data-ev="${esc(c.nome)}" style="margin:8px 0 0"><div class="ico" style="background:#fef3c7">${esc(c.icona || "🚗")}</div><div class="txt"><div class="t1">${esc(c.nome)}</div><div class="t2">${esc((TIPI_VEICOLI[c.veicolo] || {}).t || "Veicolo")} · targa ${esc(c.targa || "—")} · ${n} ${n === 1 ? "documento" : "documenti"}</div></div><div class="r">›</div></div>`; }).join("") || `<p class="muted">Nessun veicolo ancora.</p>`}
+      ${l.map(c => { const n = tutte.filter(b => b.casa === c.nome && !b.previsto).length; return `<div class="entry" data-ev="${esc(c.nome)}" style="margin:8px 0 0"><div class="ico" style="background:#fef3c7">${esc(c.icona || "🚗")}</div><div class="txt"><div class="t1">${esc(c.nome)}</div><div class="t2">${esc((TIPI_VEICOLI[c.veicolo] || {}).t || "Veicolo")} · targa ${esc(c.targa || "—")} · ${n} ${n === 1 ? "documento" : "documenti"}${c.venduto ? " · 🔑 venduto" : ""}</div></div><div class="r">›</div></div>`; }).join("") || `<p class="muted">Nessun veicolo ancora.</p>`}
       ${gest ? `<div class="btns"><button class="btn primary" id="vAdd">➕ Aggiungi un veicolo</button></div>` : ""}
     </div>`;
   document.querySelectorAll("[data-ev]").forEach(e => e.onclick = () => setView("impVeicolo", e.dataset.ev));
@@ -3446,6 +3464,7 @@ async function renderImpVeicolo(nome){
     <label>Che veicolo è?</label><div class="seg" id="vTipo">${Object.entries(TIPI_VEICOLI).map(([k, v]) => `<button data-k="${k}"${k === tipoV ? ' class="on"' : ""}>${v.ic} ${v.t}</button>`).join("")}</div>
     <label>Nome (es. Panda, Camper Ducato, Scooter Beverly)</label><input id="vNome" value="${esc(c.modello || "")}" placeholder="es. Panda" autocomplete="off"${n ? " disabled" : ""}>
     <label>Targa</label><input id="vTarga" value="${esc(c.targa || "")}" placeholder="es. AB123CD" autocapitalize="characters" autocomplete="off"${n ? " disabled" : ""}>
+    <label style="display:flex;gap:10px;align-items:flex-start;color:var(--text);font-size:15px;margin-top:12px"><input type="checkbox" id="vVend" style="width:auto;margin-top:3px"${c.venduto ? " checked" : ""}> 🔑 Venduto: resta nell'archivio (per eventuali richieste di pagamento arretrate), ma l'app non crea più le scadenze previste</label>
     ${n ? `<p class="muted">Nome e targa non si possono cambiare perché il veicolo ha già ${n} documenti nella sua cartella.</p>` : `<p class="muted">La cartella sul NAS sarà <b>Veicoli / <span id="vAnte">${esc(c.nome || "Panda AB123CD")}</span></b>.</p>`}
     <div class="btns"><button class="btn primary" id="vSalva">💾 Salva</button></div>
     ${!nuovo && !n ? `<div class="btns"><button class="btn danger" id="vDel">🗑️ Togli questo veicolo</button></div>` : ""}
@@ -3459,7 +3478,7 @@ async function renderImpVeicolo(nome){
     if(!modello){ esito(o, false, "Scrivi il nome del veicolo (es. Panda)."); return; }
     if(!/^[A-Z0-9]{5,8}$/.test(targa)){ esito(o, false, "Scrivi la targa, solo lettere e numeri (es. AB123CD)."); return; }
     if(!archivioPronto()){ esito(o, false, "Serve l'archivio raggiungibile per salvare il veicolo."); return; }
-    const nomeN = n ? c.nome : nomeDa(), dati = {nome:nomeN, veicolo:tipoV, targa:n ? c.targa : targa, modello:n ? c.modello : modello, icona:TIPI_VEICOLI[tipoV].ic};
+    const nomeN = n ? c.nome : nomeDa(), dati = {nome:nomeN, veicolo:tipoV, targa:n ? c.targa : targa, modello:n ? c.modello : modello, icona:TIPI_VEICOLI[tipoV].ic, venduto:$("#vVend").checked};
     esito(o, null, "Salvo…");
     try{
       if(caseCasa().some(x => x.nome.toLowerCase() === nomeN.toLowerCase() && x.nome !== c.nome)) throw new Error("C'è già una casa o un veicolo con questo nome.");
@@ -3722,6 +3741,8 @@ function renderGuida(){
     ${passo(2, "<b>🚗 Veicoli → Acquisisci</b> (oppure apri 🚘 Bolli e tocca «Acquisisci un bollo»). Fotografa la ricevuta del bollo, la polizza o il foglio della revisione: se c'è la targa, l'app sceglie da sola il veicolo. Il tipo è <b>🚘 Bollo</b>, <b>🛡️ Assicurazione</b> o <b>🔧 Revisione</b>.")}
     ${passo(3, "Se è già pagato tocca <b>Già pagata</b>: l'app chiede la ricevuta (o lo scontrino) e la mette nella stessa cartella.")}
     ${passo(4, "Dopo il pagamento l'app crea da sola la <b>🔮 scadenza prevista</b>: il bollo dopo 1 anno, l'assicurazione alla fine della polizza, la revisione dopo 2 anni. L'importo è quello dell'ultima volta (con ≈).")}
+    ${nota("<b>🏦 Domiciliati</b>: se il bollo si paga da solo sul conto, segnalo <b>Domiciliata</b>. Il giorno prima dell'addebito arriva l'avviso; passata la data l'app lo segna <b>pagato</b> da sola e crea quello dell'anno dopo.")}
+    ${nota("<b>🔑 Venduto</b>: in I miei veicoli puoi segnare un veicolo come venduto. Resta nell'archivio con i suoi bolli, ma l'app non crea più scadenze.")}
     ${nota("Per i veicoli l'avviso arriva <b>" + GIORNI_PRIMA_VEICOLI + " giorni prima</b>. Quando acquisisci il documento vero, l'app ti chiede di togliere quella prevista.")}
     ${nota("Sul NAS i veicoli stanno nella cartella <b>Veicoli</b>, per esempio <i>Veicoli / Panda AB123CD / ACI - Bollo / 2027</i>. La loro spesa è in <b>🚗 Veicoli → Spese</b>, separata da quella delle case.")}`),
 
