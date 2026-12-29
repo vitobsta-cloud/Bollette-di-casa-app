@@ -1475,8 +1475,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.53";
+const VERSIONE = "v1.54";
 const CRONOLOGIA = [
+  {v:"v1.54", d:"29/12/2026", n:["Bolli, Assicurazioni, Revisioni: se in alto hai scelto un veicolo, «Acquisisci» parte già con quel veicolo."]},
   {v:"v1.53", d:"29/12/2026", n:["Veicoli venduti: nessuna scadenza futura (bollo, revisione, assicurazione) in Scadenze, nei conteggi e negli avvisi. Restano visibili solo gli arretrati già scaduti."]},
   {v:"v1.52", d:"29/12/2026", n:["Revisione prevista: entro la fine del mese, 2 anni dopo l'ultima (come dice il Ministero)."]},
   {v:"v1.51", d:"29/12/2026", n:["Veicoli riconosciuti anche dalla targa: se la cartella ha un nome diverso (es. «Auto GB840YZ» invece di «Jeep Renegade GB840YZ»), i documenti vanno al veicolo giusto e «Metti in ordine» li sposta nella sua cartella."]},
@@ -3413,12 +3414,12 @@ async function renderImpCasa(nome){
   };
 }
 /* ---------- Sezione Veicoli: separata dalle bollette ---------- */
-async function apriAcquisisci(amb, tipo){
+async function apriAcquisisci(amb, tipo, casa){
   const sbagliata = draft && !bozzaVuota() && (amb === "veicoli") !== isVeicolo(draft.casa);
   if(sbagliata && !(await conferma(amb === "veicoli" ? "C'è una bolletta di casa non ancora salvata in Acquisisci.\n\nLasciarla e acquisire un documento del veicolo?" : "C'è un documento del veicolo non ancora salvato.\n\nLasciarlo e acquisire una bolletta?", "Sì, lascia"))) return;
   if(sbagliata || bozzaVuota()){
     draft = null; cancellaBozza(); draft = newDraft();
-    if(amb === "veicoli"){ draft.casa = veicoli().length === 1 ? veicoli()[0].nome : ""; if(tipo) draft.tipo = tipo; }
+    if(amb === "veicoli"){ draft.casa = casa && isVeicolo(casa) ? casa : veicoli().length === 1 ? veicoli()[0].nome : ""; if(tipo) draft.tipo = tipo; }
     else if(isVeicolo(draft.casa)) draft.casa = "";
   }
   ambito = amb;
@@ -3464,7 +3465,7 @@ async function renderVTipo(tipo){
       return `<div class="sec">${esc(v.icona || "🚗")} ${esc(v.nome)}${p ? ` · prossim${t.k === "Bollo" ? "o" : "a"} ${fmtDate(p.scadenza)}` : ""}</div>` + (x.map(b => daPagare(b) ? rigaPagabile(b) : entryHTML(b)).join("") || `<div class="card muted">Nessun${t.k === "Bollo" ? "" : "a"} ${nome} archiviat${t.k === "Bollo" ? "o" : "a"} per questo veicolo.</div>`); }).join("")}`;
   bindEntries(); bindChipsCase(() => renderVTipo(tipo));
   document.querySelectorAll("[data-pay]").forEach(b => b.onclick = async e => { e.stopPropagation(); const a = await getBolletta(b.dataset.pay); if(a) dialogoPagata(a); });
-  if($("#vtAcq")) $("#vtAcq").onclick = () => apriAcquisisci("veicoli", t.k);
+  if($("#vtAcq")) $("#vtAcq").onclick = () => apriAcquisisci("veicoli", t.k, filtroCasa);
 }
 /* ---------- I miei veicoli: stanno in case.json insieme alle case, con veicolo = auto | camper | scooter ---------- */
 async function renderImpVeicoli(){
