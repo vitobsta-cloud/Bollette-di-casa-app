@@ -1389,7 +1389,7 @@ async function spostaBolletta(b, campi, avanza){
 let current = "";
 const TITOLI = {home:"Bollette di casa", acquisisci:"Acquisisci", archivio:"Archivio", ente:"Archivio", scadenze:"Scadenze", impostazioni:"Impostazioni", dettaglio:"Bolletta", grafici:"Grafici",
   impDest:"Dove salvare", impAvvisi:"Avvisi di scadenza", impLett:"Lettura bollette", impBackup:"Backup e catalogo", impInfo:"Informazioni", impStampa:"Stampa",
-  impUtenti:"Utenti di casa", impUtente:"Utente", impCase:"Le mie case", impCasa:"Casa", impTipi:"Tipi di bolletta", impCartelle:"Cartelle dell'archivio", invito:"Entra con un invito", guida:"Guida all'uso"};
+  impUtenti:"Utenti di casa", impUtente:"Utente", impCase:"Le mie case", impCasa:"Casa", impTipi:"Tipi di bolletta", impCartelle:"Cartelle dell'archivio", impRicevute:"Importa ricevute", invito:"Entra con un invito", guida:"Guida all'uso"};
 let currentArg, navStack = [];
 function setView(v, arg, isBack){
   if(!isBack){
@@ -1405,7 +1405,7 @@ function setView(v, arg, isBack){
   window.scrollTo(0, 0);
   return ({home:renderHome, acquisisci:renderAcquisisci, archivio:renderArchivio, ente:renderEnte, scadenze:renderScadenze, impostazioni:renderImpostazioni, dettaglio:renderDettaglio, grafici:renderGrafici,
     impDest:renderImpDest, impAvvisi:renderImpAvvisi, impLett:renderImpLett, impBackup:renderImpBackup, impInfo:renderImpInfo, impStampa:renderImpStampa,
-    impUtenti:renderImpUtenti, impUtente:renderImpUtente, impCase:renderImpCase, impCasa:renderImpCasa, impTipi:renderImpTipi, impCartelle:renderImpCartelle, invito:renderInvito, guida:renderGuida})[v](arg);
+    impUtenti:renderImpUtenti, impUtente:renderImpUtente, impCase:renderImpCase, impCasa:renderImpCasa, impTipi:renderImpTipi, impCartelle:renderImpCartelle, impRicevute:renderImpRicevute, invito:renderInvito, guida:renderGuida})[v](arg);
 }
 $("#hBack").onclick = () => window.onAndroidBack();
 $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric", month:"long", year:"numeric"});
@@ -1413,8 +1413,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.40";
+const VERSIONE = "v1.41";
 const CRONOLOGIA = [
+  {v:"v1.41", d:"29/12/2026", n:["Impostazioni → «🧾 Importa ricevute»: scegli tante ricevute insieme (PDF o foto), l'app legge importo e data e le abbina da sola alle bollette. Quelle incerte sono gialle e le scegli tu; poi «💾 Salva» e ogni ricevuta va nella cartella della sua bolletta."]},
   {v:"v1.40", d:"29/12/2026", n:["Ricevuta del pagamento: quando segni una bolletta come pagata puoi allegare il PDF o la foto della ricevuta. Viene salvata nella cartella della bolletta (ricevuta_data.pdf) e nella scheda la trovi sotto «🧾 Ricevuta del pagamento»; se non ce l'hai subito, la aggiungi dopo con «🧾 Aggiungi la ricevuta».", "Sul computer il messaggio «Nessuna lettura accesa» ora indica «💻 Lettura sul computer»."]},
   {v:"v1.39", d:"14/12/2026", n:["Acquisisci: l'app riconosce il modello F24 (IMU e TARI pagate con l'F24). Prende l'importo del «Saldo finale» e mette il tipo IMU; il fornitore è il Comune (la volta dopo lo ricorda per la stessa casa).", "Nell'F24 la data di scadenza non è scritta: per l'IMU l'app propone il 16 giugno (acconto) o il 16 dicembre (saldo) e ti chiede di controllarla."]},
   {v:"v1.38", d:"12/12/2026", n:["Quando una bolletta viene aggiunta, pagata o cambiata da un altro telefono o dal PC, all'apertura dell'app l'elenco si aggiorna subito, senza aspettare.", "Tocca «Aggiornato alle…» in alto per rileggere l'elenco dal NAS quando vuoi."]},
@@ -2358,7 +2359,7 @@ function scegliRicevuta(ente, importo, gia){
     });
   });
 }
-async function salvaRicevuta(a, f){
+async function salvaRicevuta(a, f, zitto){
   f.name = nomeRicevuta(a, f);
   const per = (a.ente || "la bolletta") + (a.casa ? " · " + a.casa : "");
   try{
@@ -2366,12 +2367,109 @@ async function salvaRicevuta(a, f){
     const used = await call("nasWriteFile", a.cartella, f.name, f.data);
     a.files = (a.files || []).filter(x => x.name !== used).concat([{name:used, size:Math.round(f.data.length * 0.75)}]);
     await putBolletta(a);
-    toast("🧾 Ricevuta salvata nella cartella di " + per + ".");
+    if(!zitto) toast("🧾 Ricevuta salvata nella cartella di " + per + ".");
+    return true;
   }catch(e){
     a.pendingFiles = (a.pendingFiles || []).concat([f]); a.daCaricare = true;
     await putBolletta(a);
-    toast("🧾 Ricevuta di " + per + " salvata sul telefono: la carico nell'archivio appena è raggiungibile.", true);
+    if(!zitto) toast("🧾 Ricevuta di " + per + " salvata sul telefono: la carico nell'archivio appena è raggiungibile.", true);
+    return false;
   }
+}
+
+/* ---------- Importa ricevute: tante insieme, abbinate da sole alle bollette (importo, data, ente, codici) ---------- */
+let impRic = [];
+const importiIn = t => [...new Set([...String(t).matchAll(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2}|\d+\.\d{2})(?![\d,])/g)].map(m => num(m[1])).filter(v => v > 0 && v < 100000))];
+const giorniTra = (a, b) => Math.abs((new Date(a) - new Date(b)) / 864e5);
+function punteggioRicevuta(b, r){
+  const imp = Math.abs(Number(b.importo));
+  if(!imp || !r.importi.some(v => Math.abs(v - imp) < 0.005)) return 0;
+  let p = 10;
+  const dd = r.date.flatMap(d => [b.pagataIl, b.scadenza].filter(Boolean).map(x => giorniTra(d, x)));
+  if(dd.length){ const m = Math.min(...dd); p += m <= 3 ? 6 : m <= 15 ? 3 : m <= 45 ? 1 : 0; }
+  const parole = String(b.ente || "").toLowerCase().split(/[^a-zà-ù0-9]+/).filter(w => w.length >= 4 && !["energia","servizio","servizi","ciclo","residence","condominio","agenzia","delle"].includes(w));
+  if(parole.some(w => r.low.includes(w))) p += 4;
+  const cifre = r.low.replace(/\D/g, " ");
+  for(const [k, punti] of [["codiceCliente", 6], ["numero", 5], ["pod", 5]]){
+    const v = String(b[k] || "").replace(/\s/g, "");
+    if(v.length >= 6 && (r.low.replace(/\s/g, "").includes(v.toLowerCase()) || (/^\d+$/.test(v) && cifre.includes(v)))) p += punti;
+  }
+  if(b.stato === "pag") p += 1;
+  if(haRicevuta(b)) p -= 3;
+  return p;
+}
+function descrBolletta(b){
+  return [b.ente || "(senza ente)", b.casa, euro(b.importo), b.scadenza ? "scad. " + fmtDate(b.scadenza) : "", b.stato === "pag" ? "pagata" + (b.pagataIl ? " il " + fmtDate(b.pagataIl) : "") : "da pagare", haRicevuta(b) ? "ha già una ricevuta" : ""].filter(Boolean).join(" · ");
+}
+async function abbinaRicevute(){
+  const tutte = (await allBollette()).filter(b => !b.daCaricare && puoModificare(b) && b.stato !== "cred");
+  for(const x of impRic){
+    if(x.letto) continue;
+    const cand = tutte.map(b => ({b, p:punteggioRicevuta(b, x)})).filter(c => c.p > 0).sort((a, b) => b.p - a.p);
+    if(cand.length){
+      x.cand = cand.slice(0, 8);
+      x.sicura = cand[0].p >= 15 && (cand.length === 1 || cand[0].p - cand[1].p >= 4);
+      x.scelta = x.sicura ? cand[0].b.id : "";
+      x.senzaImporto = false;
+    }else{
+      // nessuna bolletta con quell'importo: propongo le più vicine come data, ma non ne scelgo nessuna
+      const d0 = x.date[0];
+      x.cand = tutte.filter(b => b.scadenza || b.pagataIl).sort((a, b) => d0 ? giorniTra(d0, a.pagataIl || a.scadenza) - giorniTra(d0, b.pagataIl || b.scadenza) : (b.scadenza || "").localeCompare(a.scadenza || "")).slice(0, 15).map(b => ({b, p:0}));
+      x.sicura = false; x.scelta = ""; x.senzaImporto = true;
+    }
+    x.letto = true;
+  }
+}
+function renderImpRicevute(){
+  const pc = !!window.SUL_PC, pronte = impRic.filter(x => x.scelta).length;
+  $("#view").innerHTML = `<div class="card"><h2>🧾 Importa ricevute</h2>
+      <p class="muted">Scegli insieme tutte le ricevute dei pagamenti (PDF o foto). L'app legge <b>importo</b> e <b>data</b> di ognuna e trova la bolletta giusta. Controlla l'elenco, poi tocca <b>Salva</b>: ogni ricevuta va nella cartella della sua bolletta.</p>
+      ${archivioPronto() ? "" : `<div class="g-nota att">⚠️ L'archivio non è raggiungibile: le ricevute restano sul ${pc ? "computer" : "telefono"} e le carico appena possibile.</div>`}
+      <div class="btns"><button class="btn primary" id="riScegli">📄 Scegli le ricevute${pc ? " dal computer" : ""}</button>${impRic.length ? `<button class="btn" id="riSvuota">✕ Ricomincia</button>` : ""}</div>
+      <div id="riMsg"></div></div>
+    ${impRic.map((x, i) => `<div class="card ric${x.scelta && x.sicura ? "" : " giallo"}" style="${x.scelta && x.sicura ? "" : "background:#fffbeb;border-color:#facc15"}">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b style="word-break:break-all">${x.f.mime === "application/pdf" ? "📄" : "🖼️"} ${esc(x.f.name)}</b><button class="btn small" data-via="${i}">✕</button></div>
+      <div class="muted" style="margin:4px 0 6px">Letto: ${x.importi.length ? esc(x.importi.slice(0, 4).map(euro).join(", ")) : "nessun importo"}${x.date.length ? " · " + esc(x.date.slice(0, 2).map(fmtDate).join(", ")) : ""}</div>
+      ${x.sicura && x.scelta ? `<div class="okline" style="margin-bottom:6px">✅ ${x.manuale ? "Scelta da te" : "Trovata"}</div>` : x.senzaImporto ? `<div class="koline" style="margin-bottom:6px">⚠️ Nessuna bolletta con questo importo: scegli tu quella giusta, oppure lascia «Non salvare».</div>` : `<div class="koline" style="margin-bottom:6px">⚠️ Non sono sicuro: controlla quale bolletta è.</div>`}
+      <select data-sel="${i}"><option value="">— Non salvare —</option>${x.cand.map(c => `<option value="${esc(c.b.id)}"${c.b.id === x.scelta ? " selected" : ""}>${esc(descrBolletta(c.b))}</option>`).join("")}</select>
+      ${(() => { const c = x.cand.find(c => c.b.id === x.scelta); return c && c.b.stato !== "pag" ? `<div class="muted" style="margin-top:6px">💶 Questa bolletta è da pagare: salvando la ricevuta viene segnata <b>pagata il ${fmtDate(x.date[0] || todayISO())}</b>.</div>` : ""; })()}
+    </div>`).join("")}
+    ${impRic.length ? `<div class="btns"><button class="btn primary" id="riSalva"${pronte ? "" : " disabled"}>💾 Salva ${pronte} ${pronte === 1 ? "ricevuta" : "ricevute"}</button></div>` : ""}`;
+  $("#riScegli").onclick = () => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.multiple = true; inp.accept = "application/pdf,image/*"; inp.className = "hidden";
+    inp.onchange = async () => {
+      const l = [...inp.files]; inp.remove(); if(!l.length) return;
+      const o = $("#riMsg"), b = $("#riScegli"); b.disabled = true;
+      for(let k = 0; k < l.length; k++){
+        esito(o, null, `Leggo la ricevuta ${k + 1} di ${l.length}…`);
+        try{
+          const f = await prepareFile(l[k]);
+          let t = ""; try{ t = await testoDocumenti([f]); }catch(e){ t = ""; }
+          impRic.push({f, importi:importiIn(t), date:[...new Set(tutteDate(t))].sort().reverse(), low:String(t).toLowerCase()});
+        }catch(e){ toast("Non riesco a leggere " + (l[k].name || "un file"), true); }
+      }
+      await abbinaRicevute(); renderImpRicevute();
+    };
+    document.body.appendChild(inp); inp.click();
+  };
+  if($("#riSvuota")) $("#riSvuota").onclick = () => { impRic = []; renderImpRicevute(); };
+  document.querySelectorAll("[data-via]").forEach(b => b.onclick = () => { impRic.splice(+b.dataset.via, 1); renderImpRicevute(); });
+  document.querySelectorAll("[data-sel]").forEach(s => s.onchange = () => { const x = impRic[+s.dataset.sel]; x.scelta = s.value; x.manuale = !!s.value; x.sicura = !!s.value; renderImpRicevute(); });
+  if($("#riSalva")) $("#riSalva").onclick = async () => {
+    const o = $("#riMsg"), da = impRic.filter(x => x.scelta), fatte = [], sulTel = [];
+    document.querySelectorAll("#view button, #view select").forEach(b => b.disabled = true);
+    for(let k = 0; k < da.length; k++){
+      const x = da[k]; esito(o, null, `Salvo la ricevuta ${k + 1} di ${da.length}…`);
+      const b = await getBolletta(x.scelta); if(!b) continue;
+      if(b.stato !== "pag") await cambiaStato(b, {stato:"pag", pagataIl:x.date[0] || todayISO(), pagataCon:b.pagataCon || ""});
+      const ok = await salvaRicevuta(b, x.f, true);
+      (ok ? fatte : sulTel).push((b.ente || "bolletta") + (b.casa ? " (" + b.casa + ")" : ""));
+    }
+    impRic = impRic.filter(x => !x.scelta);
+    syncReminders(); renderImpRicevute();
+    const msg = (fatte.length ? `✅ ${fatte.length} ${fatte.length === 1 ? "ricevuta salvata" : "ricevute salvate"} nell'archivio: ${fatte.join(", ")}.` : "") + (sulTel.length ? ` ${sulTel.length} salvate sul ${window.SUL_PC ? "computer" : "telefono"}, da caricare: ${sulTel.join(", ")}.` : "") + (impRic.length ? (impRic.length === 1 ? " Resta 1 ricevuta non salvata qui sotto." : ` Restano ${impRic.length} ricevute non salvate qui sotto.`) : "");
+    esito($("#riMsg"), !sulTel.length, msg.trim());
+  };
 }
 
 /* =========================================================
@@ -2939,6 +3037,7 @@ function renderImpostazioni(){
     ${rigaMenu("impUtenti", "👥", "#edf3e4", "Utenti di casa", me ? esc(utentiCasa().map(u => u.nome).join(", ") || me.nome) + " · sei " + esc(me.nome) : archivioScelto() === "nas" ? "Usa l'archivio in più persone" : "Solo con l'archivio sul NAS")}
     ${rigaMenu("impLett", "🔎", "#ccfbf1", "Lettura bollette", s.geminiKey ? "Sul telefono + online Google, gratis" : "Sul telefono, gratis")}
     ${rigaMenu("impStampa", "🖨️", "#e9eef3", "Stampa", {android:"Finestra di stampa del telefono", pdf:"Apri come PDF, poi Condividi", app:"App della stampante (Epson iPrint, HP Smart, Canon…)"}[modoStampa()])}
+    ${rigaMenu("impRicevute", "🧾", "#e0f2fe", "Importa ricevute", "Tante ricevute insieme: l'app le abbina da sola alle bollette")}
     ${gest ? rigaMenu("impBackup", "💾", "#e8f4f1", "Backup e catalogo", "Impostazioni di riserva, elenco bollette per Excel") : ""}
     ${rigaMenu("impInfo", "ℹ️", "#ece7f4", "Informazioni e aggiornamenti", `Versione ${VERSIONE} · cronologia`)}`;
   document.querySelectorAll(".tile").forEach(t => t.onclick = () => setView(t.dataset.v));
@@ -3385,6 +3484,7 @@ function renderGuida(){
     ${passo(3, "Subito dopo l'app chiede <b>🧾 Vuoi allegare la ricevuta?</b> Tocca <b>📄 PDF della ricevuta</b>, <b>📷 Fotografa la ricevuta</b> o <b>🖼️ Dalla galleria</b> (sul computer: <b>Immagine dal computer</b>). Se non ce l'hai ancora tocca <b>Dopo</b>.",
       `<div class="g-card" style="max-width:320px"><b>🧾 Vuoi allegare la ricevuta?</b><div class="g-row" style="flex-direction:column;align-items:stretch"><span class="g-btn g-tocca">📄 PDF della ricevuta</span><span class="g-btn">📷 Fotografa la ricevuta</span><span class="g-btn">🖼️ Dalla galleria</span><span class="g-btn">Dopo</span></div></div>`)}
     ${nota("La ricevuta viene salvata nella <b>cartella della bolletta</b> (per esempio <i>ricevuta_2026-12-29.pdf</i>). Nella scheda della bolletta la trovi sotto <b>🧾 Ricevuta del pagamento</b>: toccala per aprirla. Se manca, tocca <b>🧾 Aggiungi la ricevuta</b>. Funziona anche con <b>Già pagata</b> in Acquisisci.")}
+    ${nota("<b>Tante ricevute insieme</b>: Impostazioni → <b>🧾 Importa ricevute</b> → <b>📄 Scegli le ricevute</b>. L'app legge importo e data e trova la bolletta. Quelle <b>gialle</b> sono incerte: scegli tu la bolletta giusta dall'elenco (o lascia «Non salvare»). Poi tocca <b>💾 Salva</b>.")}
     ${passo(4, "Il telefono ti manda una <b>notifica</b> qualche giorno prima della scadenza, la mattina verso le 9. Nella notifica ci sono i tasti <b>Segna pagata</b> e <b>Apri</b>.",
       `<div class="g-card" style="max-width:320px"><b>Bolletta da pagare: Italgas (Gas)</b><small>64,20 € · scade lunedì 24/11 (tra 3 giorni)</small><div class="g-row"><span class="g-btn g-tocca">SEGNA PAGATA</span><span class="g-btn">APRI</span></div></div>`)}
     ${passo(5, "I giorni dell'avviso si cambiano in <b>Impostazioni → Avvisi di scadenza</b>.")}
