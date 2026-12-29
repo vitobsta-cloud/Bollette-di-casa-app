@@ -137,6 +137,7 @@ namespace BolletteDiCasa
             }));
         }
         public void importaTuttoApplica(string id) => InSottofondo(id, () => Copia.Applica(f));
+        public void webGoogle(string id, string url, string metodo, string chiave, string corpo, string secondi) => InSottofondo(id, () => Rete.Google(url, metodo, chiave, corpo, secondi));
 
         // ---------- aggiornamento dell'interfaccia (come sul telefono) ----------
         public string getPendingUpdate() => Aggiornamenti.InAttesa();
