@@ -1464,8 +1464,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.48";
+const VERSIONE = "v1.49";
 const CRONOLOGIA = [
+  {v:"v1.49", d:"29/12/2026", n:["Scheda di un veicolo: «Veicolo» al posto di «Casa», «Sposta in un altro veicolo», e per i domiciliati «🏦 addebito sul conto»."]},
   {v:"v1.48", d:"29/12/2026", n:["Veicoli: le cartelle non hanno più il livello dell'anno (l'anno è nel nome), così telefono e PC le vedono tutte."]},
   {v:"v1.47", d:"29/12/2026", n:["Veicoli domiciliati: dopo il giorno dell'addebito il bollo risulta pagato da solo e si crea quello dell'anno dopo, sempre domiciliato.", "I miei veicoli: «🔑 Venduto» per tenere in archivio i veicoli venduti senza creare nuove scadenze."]},
   {v:"v1.46", d:"29/12/2026", n:["Le voci create dalla sola ricevuta (senza scadenza) contano nell'anno del pagamento, in Archivio e nei Grafici."]},
@@ -2280,10 +2281,10 @@ async function renderDettaglio(id){
       ${a.previsto ? `<div class="g-nota" style="margin:8px 0 0">🔮 <b>Scadenza prevista</b>, creata dall'app dopo il pagamento precedente. L'importo è quello dell'ultima volta: quando arriva il documento vero, acquisiscilo e questa prevista viene tolta.</div>` : ""}
       ${a.datiAuto ? `<p class="muted" style="margin:8px 0 0">🤖 Dati letti in automatico: controllali, poi Modifica → Salva per confermarli.</p>` : ""}
       <div style="margin-top:8px">
-      ${a.casa ? kv("Casa", esc((casaInfo(a.casa).icona || "🏠") + " " + a.casa)) : ""}
+      ${a.casa ? kv(isVeicolo(a.casa) ? "Veicolo" : "Casa", esc((casaInfo(a.casa).icona || "🏠") + " " + a.casa)) : ""}
       ${kv("Scadenza", a.scadenza ? fmtDate(a.scadenza) : "")}
       ${kv("Periodo", esc(descrPeriodo(a)))}
-      ${kv("Pagamento", a.stato === "pag" ? "✅ Pagata" + (a.pagataIl ? " il " + fmtDate(a.pagataIl) : "") + (a.pagataCon ? " · " + esc(a.pagataCon) : "") : a.stato === "dom" ? "🏦 Domiciliata (addebito sul conto)" : "Da pagare")}
+      ${kv("Pagamento", a.stato === "pag" ? "✅ Pagata" + (a.pagataIl ? " il " + fmtDate(a.pagataIl) : "") + (a.pagataCon === "Domiciliazione" ? " · 🏦 addebito sul conto (domiciliata)" : a.pagataCon ? " · " + esc(a.pagataCon) : "") : a.stato === "dom" ? "🏦 Domiciliata (si paga da sola sul conto il " + fmtDate(a.scadenza) + ")" : "Da pagare")}
       ${kv("N. fattura", esc(a.numero))}
       ${kv("Emessa il", a.emessa ? fmtDate(a.emessa) : "")}
       ${kv("Consumo", a.consumo ? esc(String(a.consumo).replace(".", ",") + " " + (a.unita || "")) + (a.lettura ? ` <small class="muted">(${esc(a.lettura)})</small>` : "") : "")}
@@ -2301,7 +2302,7 @@ async function renderDettaglio(id){
       ${files.length ? "" : `<label>Documenti</label><div class="g-nota att" style="margin:4px 0 8px">📎 Questa bolletta non ha ancora la foto o il PDF.</div>${puoModificare(a) ? `<div class="btns"><button class="btn primary" id="bAggDoc">📎 Aggiungi la foto o il PDF</button></div>` : ""}`}
       <label${files.length ? "" : ' class="hidden"'}>Documenti (tocca per aprire)</label>
       <div class="thumbs${files.length ? "" : " hidden"}" id="dThumbs">${files.map((f, i) => miniatura(f, i, "i")).join("") || `<span class="muted">Nessuno.</span>`}</div>
-      ${puoModificare(a) && piuCase() && !a.daCaricare ? `<div class="btns"><button class="btn" id="bSposta">🏠 Sposta in un'altra casa</button></div>` : ""}
+      ${puoModificare(a) && !a.daCaricare && (isVeicolo(a.casa) ? veicoli().length > 1 : soloCase().length > 1) ? `<div class="btns"><button class="btn" id="bSposta">${isVeicolo(a.casa) ? "🚗 Sposta in un altro veicolo" : "🏠 Sposta in un'altra casa"}</button></div>` : ""}
       <div class="btns">
         ${puoModificare(a) ? `<button class="btn" id="bEdit">✏️ Modifica</button>` : ""}
         <button class="btn" id="bPrint">🖨️ Stampa</button>
@@ -2360,9 +2361,9 @@ async function cambiaStato(a, campi){
 }
 /* Sposta la bolletta (cartella e documenti) in un'altra casa */
 function dialogoSposta(a){
-  const altre = caseCasa().filter(c => c.nome !== a.casa);
+  const altre = (isVeicolo(a.casa) ? veicoli() : soloCase()).filter(c => c.nome !== a.casa);
   const m = document.createElement("div"); m.className = "modal";
-  m.innerHTML = `<div class="box"><h2>🏠 Sposta in un'altra casa</h2><p class="muted" style="margin:2px 0 8px">${esc(a.ente || "")} · ${esc(euro(a.importo))}${a.casa ? " · ora in " + esc(a.casa) : ""}</p>
+  m.innerHTML = `<div class="box"><h2>${isVeicolo(a.casa) ? "🚗 Sposta in un altro veicolo" : "🏠 Sposta in un'altra casa"}</h2><p class="muted" style="margin:2px 0 8px">${esc(a.ente || "")} · ${esc(euro(a.importo))}${a.casa ? " · ora in " + esc(a.casa) : ""}</p>
     ${altre.map(c => `<button class="bigpick" data-to="${esc(c.nome)}"><span class="ic" style="background:#e0f2fe">${esc(c.icona || "🏠")}</span><span><span class="t1">${esc(c.nome)}</span>${c.indirizzo ? `<br><span class="t2">${esc(c.indirizzo)}</span>` : ""}</span></button>`).join("")}
     <div id="spMsg"></div><div class="btns"><button class="btn" id="spNo">Annulla</button></div></div>`;
   document.body.appendChild(m);
