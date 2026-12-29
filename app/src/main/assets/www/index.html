@@ -1549,8 +1549,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.60";
+const VERSIONE = "v1.61";
 const CRONOLOGIA = [
+  {v:"v1.61", d:"29/12/2026", n:["«Verifica» della chiave di Google: prima controlla chiave e collegamento, poi prova una lettura con più tempo, e dice chiaramente cosa non va."]},
   {v:"v1.60", d:"29/12/2026", n:["PC: il controllo con Google passa dal programma (serve il programma per PC 1.0.5), così non resta bloccato con «Google non risponde»."]},
   {v:"v1.59", d:"29/12/2026", n:["La chiave di Google messa sul telefono dell'amministratore arriva da sola anche sul computer, se lì manca."]},
   {v:"v1.58", d:"29/12/2026", n:["Documenti: le carte scansionate in PDF (es. carta d'identità elettronica) ora si leggono ingrandite e con più contrasto; si riconosce anche «Comune di / Municipality». Se non riesce a leggere, l'app dice il motivo."]},
@@ -3658,7 +3659,9 @@ async function geminiDocumento(files){
   parts.push({text:`Questo è un documento personale italiano (carta d'identità, patente, passaporto o tessera sanitaria). Rispondi SOLO con JSON:
 {"tipo":"Carta d'identità|Patente|Passaporto|Tessera sanitaria|Altro documento","numero":"numero del documento","emessa":"AAAA-MM-GG data di rilascio","scadenza":"AAAA-MM-GG data di scadenza","ente":"chi l'ha rilasciato (es. Comune di Montichiari, MIT-UCO, Questura di Brescia)"}
 Per la patente: 4a = rilascio, 4b = scadenza, 4c = autorità, 5 = numero. Se un dato non c'è o non si legge bene, metti "". Non inventare niente.`});
-  const {status, j} = await geminiSicuro({contents:[{role:"user", parts}], generationConfig:{temperature:0, responseMimeType:"application/json"}});
+  geminiAttesa = 60000;
+  let res; try{ res = await geminiSicuro({contents:[{role:"user", parts}], generationConfig:{temperature:0, responseMimeType:"application/json"}}); } finally{ geminiAttesa = 25000; }
+  const {status, j} = res;
   if(status !== 200) throw new Error("Google: " + (j.error?.message || status));
   const txt = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(""), m = txt.match(/\{[\s\S]*\}/);
   const o = m ? JSON.parse(m[0]) : {}, d = v => /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "";
@@ -4034,14 +4037,26 @@ function renderImpLett(){
     esito(o, null, "Provo il collegamento a Google…");
     try{
       const t0 = Date.now();
-      const {status, j} = await geminiSicuro({contents:[{parts:[{text:"Rispondi solo OK"}]}]}, t => esito(o, null, t + " (" + Math.round((Date.now() - t0) / 1000) + " s)"));
+      // 1) prima una domanda leggera: dice subito se la chiave è giusta e se il collegamento c'è
+      let l;
+      try{ l = await versoGoogle("https://generativelanguage.googleapis.com/v1beta/models?pageSize=5", "GET", "", 20000); }
+      catch(e){ l = {status:0, j:{error:{message:e.message || "nessuna risposta"}}}; }
+      if(l.status === 400 || l.status === 401 || l.status === 403){ esito(o, false, "Google dice che la chiave non è valida (" + esc(String(l.j.error?.message || l.status).slice(0, 160)) + "). Copiala di nuovo da aistudio.google.com/apikey."); return; }
+      if(l.status !== 200){ esito(o, false, "Il computer non riesce a parlare con Google (" + esc(String(l.j.error?.message || l.status || "nessuna risposta").slice(0, 160)) + ")."); return; }
+      esito(o, null, "Chiave giusta ✔ Ora provo una lettura (può volerci fino a un minuto)…");
+      // 2) poi una lettura vera, con più tempo
+      geminiAttesa = 60000;
+      let r;
+      try{ r = await geminiSicuro({contents:[{parts:[{text:"Rispondi solo OK"}]}]}, t => esito(o, null, "Chiave giusta ✔ " + t + " (" + Math.round((Date.now() - t0) / 1000) + " s)")); }
+      finally{ geminiAttesa = 25000; }
+      const {status, j} = r;
       if(status === 200) esito(o, true, "Funziona! Le bollette verranno controllate anche online.");
       else if(status === 429){
         const msg = String(j.error?.message || ""), giorno = /per\s*day|daily|PerDay/i.test(msg);
         esito(o, false, giorno ? "La chiave è giusta, ma ha finito il limite gratuito di OGGI (è la stessa chiave di Garanzie?). Riprova domani, oppure crea una seconda chiave in un PROGETTO NUOVO solo per Bollette." : "La chiave è giusta, ma ha superato il limite del minuto: riprova tra un minuto.");
         if(msg) o.insertAdjacentHTML("beforeend", `<p class="muted" style="margin-top:6px">Risposta di Google: ${esc(msg.slice(0, 220))}</p>`);
       }
-      else if(status === 408) esito(o, false, "Google non risponde (" + (j.error?.message || "") + "). Se la chiave è nuova, aspetta 2-3 minuti e riprova: Google ci mette un po' ad attivarla.");
+      else if(status === 408) esito(o, false, "La chiave è giusta ✔ ma Google adesso è lento a rispondere alle letture (" + (j.error?.message || "") + "). Riprova tra qualche minuto.");
       else if(status === 503 || status === 500) esito(o, true, "La chiave è giusta ✔ ma i server di Google adesso sono sovraccarichi (errore " + status + "): riprova tra qualche minuto.");
       else if(status === 400 || status === 403) esito(o, false, "Chiave non valida: ricopiala da aistudio.google.com/apikey.");
       else esito(o, false, "Errore " + status + ": " + (j.error?.message || ""));
