@@ -574,7 +574,11 @@ function statoInfo(b){
   }
   if(b.stato !== "pag" && futuraVenduto(b)) return {cls:"none", label:"🔑 Veicolo venduto: non più da pagare", giorni:null};
   if(b.sospesaIl) return {cls:"warn", label:"⏸️ Sospesa dal " + fmtDate(b.sospesaIl) + (b.previsto ? ": data del rinnovo da ricalcolare" : ""), giorni:null, pagata:b.stato === "pag"};
-  if(b.stato === "pag") return {cls:"pag", label:"Pagata" + (b.pagataIl ? " il " + fmtDate(b.pagataIl) : ""), pagata:true};
+  if(b.stato === "pag"){
+    // assicurazione (o bollo) di un veicolo: si vede anche fino a quando è valida
+    const fine = isVeicolo(b.casa) && b.periodoA && !b.previsto ? b.periodoA : "";
+    return {cls:"pag", label:"Pagata" + (b.pagataIl ? " il " + fmtDate(b.pagataIl) : "") + (fine ? (fine >= todayISO() ? " · valida fino al " : " · scaduta il ") + fmtDate(fine) : ""), pagata:true};
+  }
   const g = b.scadenza ? daysLeft(b.scadenza) : null;
   if(b.stato === "dom") return {cls:"dom", label: g !== null && g < 0 ? "Domiciliata · addebitata" : "Domiciliata" + (g !== null ? (g === 0 ? " · addebito oggi" : ` · addebito tra ${g} gg`) : ""), giorni:g, pagata: g !== null && g < 0};
   if(g === null) return {cls:"none", label:"Da pagare · scadenza mancante", giorni:null};
@@ -1552,8 +1556,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.64";
+const VERSIONE = "v1.65";
 const CRONOLOGIA = [
+  {v:"v1.65", d:"29/12/2026", n:["Veicoli: sulle assicurazioni pagate si vede anche «valida fino al …» (fine della polizza)."]},
   {v:"v1.64", d:"29/12/2026", n:["Documenti: nuovo tipo 🟨 Postepay (nella cassaforte: PIN, CVV, numero della carta, codice PosteID)."]},
   {v:"v1.63", d:"29/12/2026", n:["🔐 Cassaforte: si possono aggiungere anche PDF e foto (es. la lettera con PIN e PUK). Vengono salvati cifrati, come i codici."]},
   {v:"v1.62", d:"29/12/2026", n:["🔐 Cassaforte dei codici: in ogni documento puoi salvare PIN, PUK, password CIEID, CVV e altri codici, cifrati con una password di famiglia (Impostazioni → Cassaforte). Nuovi documenti: 💳 Carta di credito e 🏧 Bancomat."]},
