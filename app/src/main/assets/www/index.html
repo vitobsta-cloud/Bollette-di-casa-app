@@ -1516,8 +1516,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.51";
+const VERSIONE = "v1.52";
 const CRONOLOGIA = [
+  {v:"v1.52", d:"29/12/2026", n:["Revisione prevista: entro la fine del mese, 2 anni dopo l'ultima (come dice il Ministero)."]},
   {v:"v1.51", d:"29/12/2026", n:["Veicoli riconosciuti anche dalla targa: se la cartella ha un nome diverso (es. «Auto GB840YZ» invece di «Jeep Renegade GB840YZ»), i documenti vanno al veicolo giusto e «Metti in ordine» li sposta nella sua cartella."]},
   {v:"v1.50", d:"29/12/2026", n:["Protezione: le cartelle dentro «Veicoli» non compaiono mai fra le bollette di casa e non vengono spostate da «Metti in ordine», anche se il veicolo non è ancora in I miei veicoli."]},
   {v:"v1.49", d:"29/12/2026", n:["Scheda di un veicolo: «Veicolo» al posto di «Casa», «Sposta in un altro veicolo», e per i domiciliati «🏦 addebito sul conto»."]},
@@ -2476,6 +2477,8 @@ async function creaPrevista(a){
     let mesi = t.mesi;
     if(t.k === "Assicurazione" && a.periodoDa && a.periodoA){ const g = giorniTra(a.periodoDa, a.periodoA); if(g > 150 && g < 220) mesi = 6; }
     prossima = aggiungiMesi(base, mesi);
+    // la revisione si fa entro la fine del mese corrispondente a quello dell'ultima
+    if(t.k === "Revisione"){ const [y, m] = prossima.split("-").map(Number); prossima = `${y}-${String(m).padStart(2, "0")}-${String(ultimoGiorno(y, m)).padStart(2, "0")}`; }
   }
   if(prossima <= todayISO()) return null;
   // il periodo di validità del bollo successivo, se quello pagato lo aveva
