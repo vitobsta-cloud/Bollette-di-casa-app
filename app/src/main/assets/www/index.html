@@ -531,7 +531,8 @@ const ordineCartelle = () => ORDINI[settings().ordineCartelle] ? settings().ordi
 // percorso completo di una bolletta: l'ultima cartella (data, importo) resta sempre uguale
 function percorsoIn(ordine, casa, enteCartella, anno, ultima){
   const c = casa ? safeName(casa) : "";
-  if(c && isVeicolo(casa)) return ["Veicoli", c, enteCartella, anno].concat(ultima).join("/");
+  // veicoli: niente cartella dell'anno (l'anno è già nel nome), così restano 4 livelli come le case: telefono e PC leggono fino a 4
+  if(c && isVeicolo(casa)) return ["Veicoli", c, enteCartella].concat(ultima).join("/");
   const p = ordine === "caf" ? [c, anno, enteCartella] : ordine === "fa" ? [enteCartella, anno] : [c, enteCartella, anno];
   return p.filter(Boolean).concat(ultima).join("/");
 }
@@ -1111,7 +1112,7 @@ function entryFromFolder(f){
   // Casa/Ente - Tipo/data  (oppure, prima delle case: Ente - Tipo/data)
   // qualunque ordine: Casa/Fornitore/Anno/data, Casa/Anno/Fornitore/data, Fornitore/Anno/data, oppure senza anno (archivi vecchi)
   let parts = f.path.split("/").filter(Boolean); const last = parts[parts.length - 1] || "";
-  if(parts[0] === "Veicoli" && parts.length >= 3) parts = parts.slice(1);   // Veicoli/Camper Ducato AB123CD/ACI - Bollo/2026/…
+  if(parts[0] === "Veicoli" && parts.length >= 3) parts = parts.slice(1);   // Veicoli/Camper Ducato AB123CD/Regione Lombardia - Bollo/2026_01_31 …
   const sopra = parts.slice(0, -1).filter(x => !/^\d{4}$/.test(x));
   const primo = sopra.length ? sopra[sopra.length - 1] : "", casaCartella = sopra.length > 1 ? sopra[0] : "";
   const b = newDraft(); delete b.pendingFiles;
@@ -1463,8 +1464,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.47";
+const VERSIONE = "v1.48";
 const CRONOLOGIA = [
+  {v:"v1.48", d:"29/12/2026", n:["Veicoli: le cartelle non hanno più il livello dell'anno (l'anno è nel nome), così telefono e PC le vedono tutte."]},
   {v:"v1.47", d:"29/12/2026", n:["Veicoli domiciliati: dopo il giorno dell'addebito il bollo risulta pagato da solo e si crea quello dell'anno dopo, sempre domiciliato.", "I miei veicoli: «🔑 Venduto» per tenere in archivio i veicoli venduti senza creare nuove scadenze."]},
   {v:"v1.46", d:"29/12/2026", n:["Le voci create dalla sola ricevuta (senza scadenza) contano nell'anno del pagamento, in Archivio e nei Grafici."]},
   {v:"v1.45", d:"29/12/2026", n:["App del telefono 2.1: la notifica di bollo, assicurazione e revisione arriva 30 giorni prima della scadenza (le bollette restano come scelto negli Avvisi)."]},
@@ -3744,7 +3746,7 @@ function renderGuida(){
     ${nota("<b>🏦 Domiciliati</b>: se il bollo si paga da solo sul conto, segnalo <b>Domiciliata</b>. Il giorno prima dell'addebito arriva l'avviso; passata la data l'app lo segna <b>pagato</b> da sola e crea quello dell'anno dopo.")}
     ${nota("<b>🔑 Venduto</b>: in I miei veicoli puoi segnare un veicolo come venduto. Resta nell'archivio con i suoi bolli, ma l'app non crea più scadenze.")}
     ${nota("Per i veicoli l'avviso arriva <b>" + GIORNI_PRIMA_VEICOLI + " giorni prima</b>. Quando acquisisci il documento vero, l'app ti chiede di togliere quella prevista.")}
-    ${nota("Sul NAS i veicoli stanno nella cartella <b>Veicoli</b>, per esempio <i>Veicoli / Panda AB123CD / ACI - Bollo / 2027</i>. La loro spesa è in <b>🚗 Veicoli → Spese</b>, separata da quella delle case.")}`),
+    ${nota("Sul NAS i veicoli stanno nella cartella <b>Veicoli</b>, per esempio <i>Veicoli / Panda AB123CD / Regione Lombardia - Bollo / 2027_01_31 scad. 187,23€</i>. La loro spesa è in <b>🚗 Veicoli → Spese</b>, separata da quella delle case.")}`),
 
   cap("grafici", "📊", "Grafici delle spese e dei consumi", `
     ${passo(1, "In <b>Grafici</b> scegli in alto il tipo (Tutte, 💡 Luce, 🔥 Gas…) e l'anno.")}
