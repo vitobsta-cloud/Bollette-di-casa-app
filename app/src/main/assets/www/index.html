@@ -1539,8 +1539,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.58";
+const VERSIONE = "v1.59";
 const CRONOLOGIA = [
+  {v:"v1.59", d:"29/12/2026", n:["La chiave di Google messa sul telefono dell'amministratore arriva da sola anche sul computer, se lì manca."]},
   {v:"v1.58", d:"29/12/2026", n:["Documenti: le carte scansionate in PDF (es. carta d'identità elettronica) ora si leggono ingrandite e con più contrasto; si riconosce anche «Comune di / Municipality». Se non riesce a leggere, l'app dice il motivo."]},
   {v:"v1.57", d:"29/12/2026", n:["Documenti: quando aggiungi la foto o il PDF l'app legge da sola numero, rilascio, scadenza e chi l'ha rilasciato (patente: 4a, 4b, 4c, 5). C'è anche «🔎 Leggi i dati dal documento». I campi letti sono gialli: controllali."]},
   {v:"v1.56", d:"29/12/2026", n:["Home nuova con quattro tasti: 🧾 Bollette (dentro Acquisisci, Archivio, Scadenze, Grafici), 🚗 Veicoli, 📁 Documenti, ⚙️ Impostazioni.", "📁 Documenti: carta d'identità, patente, passaporto, tessera sanitaria per ogni persona, con le foto e l'avviso 60 giorni prima della scadenza."]},
@@ -4249,7 +4250,8 @@ async function aggiornaUtenti(){
     const d = await leggiUtentiDoc(), l = Array.isArray(d.utenti) ? d.utenti : [];
     if(l.length) saveSettings({utenti:l});
     // la chiave gratuita di Google dell'amministratore vale per tutta la famiglia
-    if(d.chiaveGoogle && (utenteAttivo() || {}).ruolo !== "admin" && d.chiaveGoogle !== settings().geminiKey) saveSettings({geminiKey:d.chiaveGoogle});
+    // anche il computer (o un altro telefono) dell'amministratore senza chiave la prende dall'archivio
+    if(d.chiaveGoogle && ((utenteAttivo() || {}).ruolo !== "admin" || !settings().geminiKey) && d.chiaveGoogle !== settings().geminiKey) saveSettings({geminiKey:d.chiaveGoogle});
     // telefono dell'amministratore: se nel file manca la chiave (o è vecchia) la scrive, così arriva anche a chi è già stato invitato
     else if((utenteAttivo() || {}).ruolo === "admin" && settings().geminiKey && d.chiaveGoogle !== settings().geminiKey && l.length) await scriviUtenti(l);
   }catch(e){}
