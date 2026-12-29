@@ -489,6 +489,7 @@ const TIPI_DOC = [
   {k:"Tessera sanitaria", ic:"🏥", bg:"#dcfce7", u:"", doc:true},
   {k:"Carta di credito", ic:"💳", bg:"#fce7f3", u:"", doc:true},
   {k:"Bancomat", ic:"🏧", bg:"#e0e7ff", u:"", doc:true},
+  {k:"Postepay", ic:"🟨", bg:"#fef9c3", u:"", doc:true},
   {k:"Altro documento", ic:"📄", bg:"#f1f5f9", u:"", doc:true}];
 const GIORNI_PRIMA_DOC = 60;
 const GIORNI_PRIMA_VEICOLI = 30;
@@ -1507,8 +1508,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.63";
+const VERSIONE = "v1.64";
 const CRONOLOGIA = [
+  {v:"v1.64", d:"29/12/2026", n:["Documenti: nuovo tipo 🟨 Postepay (nella cassaforte: PIN, CVV, numero della carta, codice PosteID)."]},
   {v:"v1.63", d:"29/12/2026", n:["🔐 Cassaforte: si possono aggiungere anche PDF e foto (es. la lettera con PIN e PUK). Vengono salvati cifrati, come i codici."]},
   {v:"v1.62", d:"29/12/2026", n:["🔐 Cassaforte dei codici: in ogni documento puoi salvare PIN, PUK, password CIEID, CVV e altri codici, cifrati con una password di famiglia (Impostazioni → Cassaforte). Nuovi documenti: 💳 Carta di credito e 🏧 Bancomat."]},
   {v:"v1.61", d:"29/12/2026", n:["«Verifica» della chiave di Google: prima controlla chiave e collegamento, poi prova una lettura con più tempo, e dice chiaramente cosa non va."]},
@@ -1655,7 +1657,7 @@ async function renderHome(){
     ${nuovi.length ? `<div class="banner info" id="bNuovi" style="cursor:pointer"><div>🆕 <b>${nuovi.length} ${nuovi.length > 1 ? "nuove bollette" : "nuova bolletta"} da ${esc(daChi.join(" e "))}</b><br><small>tocca per vederle</small></div></div>` : ""}
     ${tile("bollette", "🧾", "#ccfbf1", "Bollette", dp.length ? `Da pagare: ${dp.length} ${dp.length === 1 ? "bolletta" : "bollette"}${tot ? " · " + euro(tot) : ""}` : "Acquisisci, archivio, scadenze, grafici", urg ? `<span class="cnt" style="background:var(--bad)">${urg}</span>` : "")}
     ${tile("veicoli", "🚗", "#fef3c7", "Veicoli", "Bolli, assicurazioni e revisioni", vArr ? `<span class="cnt" style="background:var(--warn, #d97706)">${vArr}</span>` : "")}
-    ${tile("documenti", "📁", "#e0e7ff", "Documenti", "Carta d'identità, patente, passaporto, tessere, carte e bancomat", dScad ? `<span class="cnt" style="background:var(--warn, #d97706)">${dScad}</span>` : "")}
+    ${tile("documenti", "📁", "#e0e7ff", "Documenti", "Carta d'identità, patente, passaporto, tessere, carte, bancomat e Postepay", dScad ? `<span class="cnt" style="background:var(--warn, #d97706)">${dScad}</span>` : "")}
     ${tile("impostazioni", "⚙️", "#ece7f4", "Impostazioni", "Archivio, avvisi, utenti di casa, guida")}
     ${footerHTML()}`;
   document.querySelectorAll(".tile").forEach(t => t.onclick = () => setView(t.dataset.v));
@@ -3725,7 +3727,7 @@ async function nuovaCassa(pw){
 const payloadSegreti = t => { const o = JSON.parse(t); return Array.isArray(o) ? {r:o, f:[]} : {r:o.r || [], f:o.f || []}; };
 /* allegati segreti: il file (in base64) viene cifrato e salvato come testo in «segreto_N.cifrato»; il nome vero sta solo dentro i codici cifrati */
 async function leggiAllegatoSegreto(a, x, k){ return {name:x.nome, mime:x.mime, data:await decifra(k || cassaChiave, b64dec(await call("nasRead", a.cartella + "/" + x.file)))}; }
-const SUGG_SEGRETI = t => ({"Carta d'identità":["PIN", "PUK", "Password CIEID", "Codice di accesso CIEID"], "Tessera sanitaria":["PIN", "PUK"], "Carta di credito":["PIN", "CVV", "Numero della carta"], "Bancomat":["PIN", "Numero della carta"], "Passaporto":[], "Patente":[]})[normTipo(t)] || ["PIN"];
+const SUGG_SEGRETI = t => ({"Carta d'identità":["PIN", "PUK", "Password CIEID", "Codice di accesso CIEID"], "Tessera sanitaria":["PIN", "PUK"], "Carta di credito":["PIN", "CVV", "Numero della carta"], "Bancomat":["PIN", "Numero della carta"], "Postepay":["PIN", "CVV", "Numero della carta", "Codice PosteID"], "Passaporto":[], "Patente":[]})[normTipo(t)] || ["PIN"];
 /* riquadro dei codici segreti dentro la scheda del documento */
 function riquadroSegreti(a){
   const box = $("#segBox"); if(!box) return;
@@ -3938,7 +3940,7 @@ async function renderDocModifica(arg){
       <label>Di chi è?</label><div class="seg" id="dmPers">${pp.map(p => `<button data-p="${esc(p.nome)}"${p.nome === d.casa ? ' class="on"' : ""}${vecchio && p.nome !== d.casa ? " disabled" : ""}>👤 ${esc(p.nome)}</button>`).join("")}</div>
       <label>Che documento è?</label><div class="seg" id="dmTipo">${TIPI_DOC.map(t => `<button data-t="${esc(t.k)}"${t.k === normTipo(d.tipo) ? ' class="on"' : ""}>${t.ic} ${esc(t.k)}</button>`).join("")}</div>
       <label>Numero del documento</label><input id="dmNum" value="${esc(d.numero || "")}" autocapitalize="characters" autocomplete="off">
-      <label>${/carta di credito|bancomat/i.test(d.tipo) ? "Banca (es. Intesa Sanpaolo, BCC)" : "Rilasciato da (es. Comune di Montichiari, Motorizzazione)"}</label><input id="dmEnte" value="${esc(d.ente || "")}" autocomplete="off">
+      <label>${/postepay/i.test(d.tipo) ? "Rilasciata da (es. Poste Italiane)" : /carta di credito|bancomat/i.test(d.tipo) ? "Banca (es. Intesa Sanpaolo, BCC)" : "Rilasciato da (es. Comune di Montichiari, Motorizzazione)"}</label><input id="dmEnte" value="${esc(d.ente || "")}" autocomplete="off">
       <div class="row"><div><label>Rilasciato il</label><input type="date" id="dmRil" value="${esc(d.emessa || "")}"></div><div><label>Scadenza</label><input type="date" id="dmScad" value="${esc(d.scadenza || "")}"></div></div>
       <p class="muted" style="margin:4px 0 0">🔔 Con la scadenza l'avviso arriva ${GIORNI_PRIMA_DOC} giorni prima.</p>
       <label>Note</label><textarea id="dmNote" rows="2">${esc(d.note || "")}</textarea>
@@ -3986,7 +3988,7 @@ async function renderDocModifica(arg){
         }
         await call("nasWriteText", d.cartella, INFO_FILE, infoJSON(d)); d.hasInfo = true; d.daCaricare = false;
         await putBolletta(d); syncReminders();
-        toast(`✅ ${normTipo(d.tipo)} di ${d.casa} salvat${/carta|patente|tessera/i.test(d.tipo) ? "a" : "o"}.`);
+        toast(`✅ ${normTipo(d.tipo)} di ${d.casa} salvat${/carta|patente|tessera|postepay/i.test(d.tipo) ? "a" : "o"}.`);
         navStack = navStack.filter(x => x.v !== "docModifica");
         setView("docScheda", d.id, true);
       }catch(e){ esito(o, false, e.message); $("#dmSalva").disabled = false; }
@@ -4340,7 +4342,7 @@ function renderGuida(){
     ${nota("Quando rinnovi un documento, aggiungi quello nuovo: quello vecchio resta nell'archivio come «Scaduto».")}
     ${passo(4, "<b>Codici segreti</b> (PIN, PUK, password CIEID, CVV…): la prima volta scegli la password di famiglia in <b>⚙️ Impostazioni → 🔐 Cassaforte dei codici</b>. Poi apri un documento: in fondo c'è <b>🔐 Codici segreti</b>. Scrivi la password, tocca <b>✏️ Modifica codici</b>, aggiungi i codici e <b>💾 Salva</b>. Per vederli tocca 👁️, per copiarli 📋. Con 📄 PDF o 📷 Foto puoi mettere nella cassaforte anche la lettera con PIN e PUK: viene salvata cifrata. Dopo " + CASSA_MIN + " minuti la cassaforte si richiude.")}
     ${nota("⚠️ La password della cassaforte non è salvata da nessuna parte: se la dimentichi, i codici non si recuperano. Scrivila su un foglio in un posto sicuro.")}
-    ${nota("Per <b>💳 carte di credito</b> e <b>🏧 bancomat</b>: aggiungi il PDF o la foto della carta, la banca e la scadenza; PIN, CVV e numero vanno nei codici segreti.")}`),
+    ${nota("Per <b>💳 carte di credito</b>, <b>🏧 bancomat</b> e <b>🟨 Postepay</b>: aggiungi il PDF o la foto della carta, la banca e la scadenza; PIN, CVV e numero vanno nei codici segreti.")}`),
 
   cap("veicoli", "🚗", "Veicoli: bollo, assicurazione, revisione", `
     ${nota("I veicoli hanno la <b>loro sezione</b>: nella Home tocca <b>🚗 Veicoli</b>. Dentro trovi Acquisisci, 🚘 Bolli, 🛡️ Assicurazioni, 🔧 Revisioni, Scadenze e Spese. Nelle Bollette ci sono solo le bollette di casa.")}
