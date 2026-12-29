@@ -1539,8 +1539,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.56";
+const VERSIONE = "v1.57";
 const CRONOLOGIA = [
+  {v:"v1.57", d:"29/12/2026", n:["Documenti: quando aggiungi la foto o il PDF l'app legge da sola numero, rilascio, scadenza e chi l'ha rilasciato (patente: 4a, 4b, 4c, 5). C'è anche «🔎 Leggi i dati dal documento». I campi letti sono gialli: controllali."]},
   {v:"v1.56", d:"29/12/2026", n:["Home nuova con quattro tasti: 🧾 Bollette (dentro Acquisisci, Archivio, Scadenze, Grafici), 🚗 Veicoli, 📁 Documenti, ⚙️ Impostazioni.", "📁 Documenti: carta d'identità, patente, passaporto, tessera sanitaria per ogni persona, con le foto e l'avviso 60 giorni prima della scadenza."]},
   {v:"v1.55", d:"29/12/2026", n:["Assicurazioni dei veicoli: «⏸️ Polizza sospesa: segnala» con la data di sospensione (il rinnovo previsto resta in attesa, senza avvisi) e «▶️ Riattiva la polizza», che sposta la scadenza in avanti dei giorni di sospensione."]},
   {v:"v1.54", d:"29/12/2026", n:["Bolli, Assicurazioni, Revisioni: se in alto hai scelto un veicolo, «Acquisisci» parte già con quel veicolo."]},
@@ -3599,6 +3600,62 @@ async function renderVTipo(tipo){
    DOCUMENTI PERSONALI (per persona; avviso 60 giorni prima della scadenza)
    ========================================================= */
 let docPersona = "";
+/* Lettura di un documento d'identità: numero, rilascio, scadenza, chi l'ha rilasciato (nel dubbio il campo resta vuoto) */
+function parseDocumento(testo, tipoScelto){
+  const T = String(testo || "").replace(/\u00a0/g, " "), r = {tipo:"", numero:"", emessa:"", scadenza:"", ente:""};
+  const D = "(\\d{1,2}\\s?[\\/.\\-]\\s?\\d{1,2}\\s?[\\/.\\-]\\s?\\d{2,4})";
+  const dt = x => x ? dataDa(new RegExp(DATA_RX, "i").exec(x)) : "";
+  const dopo = rx => { const m = T.match(new RegExp("(?:" + rx.source + ")[^\\d\\n]{0,40}" + D, "i")); return m ? dt(m[1]) : ""; };
+  if(/patente\s+di\s+guida|driving\s+licen[cs]e|permis\s+de\s+conduire|f[üu]hrerschein/i.test(T)) r.tipo = "Patente";
+  else if(/passaport|passport/i.test(T)) r.tipo = "Passaporto";
+  else if(/tessera\s+sanitaria|tessera\s+europea|health\s+insurance|\bT\.?E\.?A\.?M\.?\b/i.test(T)) r.tipo = "Tessera sanitaria";
+  else if(/carta\s+d.?\s?identit|identity\s+card|carte\s+d.identit/i.test(T)) r.tipo = "Carta d'identità";
+  const tp = normTipo(tipoScelto) || r.tipo;
+  if(tp === "Patente"){
+    // patente europea: 4a. rilascio, 4b. scadenza, 4c. autorità, 5. numero
+    r.emessa = (m => m ? dt(m[1]) : "")(T.match(new RegExp("\\b4\\s?a\\.?\\s*" + D)));
+    r.scadenza = (m => m ? dt(m[1]) : "")(T.match(new RegExp("\\b4\\s?b\\.?\\s*" + D)));
+    const au = T.match(/\b4\s?c\.?\s*([A-Za-zÀ-ù][A-Za-zÀ-ù .'\-]{2,30}?)(?=\s{2,}|\n|\b5\.)/); if(au) r.ente = au[1].trim();
+    const nu = T.match(/(?:^|\s)5\.\s*([A-Z0-9]{8,12})\b/) || T.match(/\b(U1[A-Z0-9]{7,9})\b/) || T.match(/\b([A-Z]{2}\d{7}[A-Z])\b/); if(nu) r.numero = nu[1];
+  }
+  if(!r.scadenza) r.scadenza = dopo(/(?:data\s+di\s+)?scadenza|expiry|valid[ao]\s+fino|date\s+of\s+expiry|valable\s+jusqu/);
+  if(!r.emessa) r.emessa = dopo(/(?:data\s+di\s+)?(?:emissione|rilascio)|issuing|date\s+of\s+issue|d[ée]livr/);
+  if(!r.numero){
+    const nu = T.match(/\b(C[A-Z]\s?\d{5}\s?[A-Z]{2})\b/) || T.match(/\b(A[A-Z]\s?\d{7})\b/) || (tp === "Passaporto" && T.match(/\b([A-Z]{2}\d{7})\b/)) || (tp === "Tessera sanitaria" && T.match(/\b(8038\d{16})\b/));
+    if(nu) r.numero = nu[1].replace(/\s/g, "");
+  }
+  if(!r.ente){
+    const en = T.match(/\b(Comune\s+di\s+[A-ZÀ-Ù][A-Za-zÀ-ù' ]{2,30}?)(?=\s{2,}|\n|,|$)/i) || T.match(/\b(Questura\s+di\s+[A-Za-zÀ-ù' ]{2,25}?)(?=\s{2,}|\n|,|$)/i) || T.match(/\b(MIT\s?-?\s?UCO|Motorizzazione[A-Za-zÀ-ù ]{0,25}?|Prefettura\s+di\s+[A-Za-zÀ-ù ]{2,20}?)(?=\s{2,}|\n|,|$)/i) || (tp === "Tessera sanitaria" && /agenzia\s+delle\s+entrate|ministero\s+dell.economia/i.test(T) && ["", "Agenzia delle Entrate"]);
+    if(en) r.ente = en[1].replace(/\s+/g, " ").trim().replace(/^(comune|questura|prefettura)\s+di\s+(.+)$/i, (x, a, b) => a[0].toUpperCase() + a.slice(1).toLowerCase() + " di " + b.toLowerCase().replace(/(^|[\s'])\S/g, c => c.toUpperCase()));
+  }
+  // date senza scritte: la più lontana è la scadenza (documenti validi fino a 10 anni)
+  if(!r.scadenza){
+    const ds = [...new Set(tutteDate(T))].sort();
+    if(ds.length >= 2){ r.scadenza = ds[ds.length - 1]; if(!r.emessa) r.emessa = ds[ds.length - 2]; }
+  }
+  if(r.emessa && r.scadenza && r.emessa >= r.scadenza) r.emessa = "";
+  return r;
+}
+async function geminiDocumento(files){
+  const parts = files.map(f => ({inline_data:{mime_type:f.mime, data:f.data}}));
+  parts.push({text:`Questo è un documento personale italiano (carta d'identità, patente, passaporto o tessera sanitaria). Rispondi SOLO con JSON:
+{"tipo":"Carta d'identità|Patente|Passaporto|Tessera sanitaria|Altro documento","numero":"numero del documento","emessa":"AAAA-MM-GG data di rilascio","scadenza":"AAAA-MM-GG data di scadenza","ente":"chi l'ha rilasciato (es. Comune di Montichiari, MIT-UCO, Questura di Brescia)"}
+Per la patente: 4a = rilascio, 4b = scadenza, 4c = autorità, 5 = numero. Se un dato non c'è o non si legge bene, metti "". Non inventare niente.`});
+  const {status, j} = await geminiSicuro({contents:[{role:"user", parts}], generationConfig:{temperature:0, responseMimeType:"application/json"}});
+  if(status !== 200) throw new Error("Google: " + (j.error?.message || status));
+  const txt = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(""), m = txt.match(/\{[\s\S]*\}/);
+  const o = m ? JSON.parse(m[0]) : {}, d = v => /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "";
+  return {tipo:TIPI_DOC.some(t => t.k === o.tipo) ? o.tipo : "", numero:String(o.numero || "").replace(/\s/g, ""), emessa:d(o.emessa), scadenza:d(o.scadenza), ente:String(o.ente || "").trim()};
+}
+async function leggiDocumento(files, tipo, avanza){
+  let r = {};
+  try{ const t = await testoDocumenti(files, avanza); r = parseDocumento(t + (testoRighe ? "\n" + testoRighe : ""), tipo); }catch(e){ r = {}; }
+  if(haGoogle()){
+    avanza && avanza("Controllo anche con Google…");
+    try{ const g = await geminiDocumento(await perGoogle(files)); for(const k of Object.keys(g)) if(g[k]) r[k] = g[k]; }catch(e){}
+  }
+  return r;
+}
 async function renderDocumenti(){
   const pp = persone(), all = (await allBollette()).filter(docB);
   if(docPersona && !pp.some(p => p.nome === docPersona)) docPersona = "";
@@ -3657,7 +3714,7 @@ async function renderDocModifica(arg){
   arg = arg || {};
   const vecchio = arg.id ? await getBolletta(arg.id) : null;
   const d = vecchio ? JSON.parse(JSON.stringify(vecchio)) : Object.assign(newDraft(), {casa:arg.persona || (persone().length === 1 ? persone()[0].nome : ""), tipo:"Carta d'identità", stato:"doc"});
-  delete d.pendingFiles; const nuovi = [];
+  delete d.pendingFiles; const nuovi = []; let letto = "", letti = [];
   const pp = persone();
   const disegna = () => {
     $("#view").innerHTML = `<div class="card"><h2>${vecchio ? "✏️ Modifica documento" : "➕ Nuovo documento"}</h2>
@@ -3671,7 +3728,10 @@ async function renderDocModifica(arg){
       <label>Foto e PDF (fronte, retro…)</label>
       <div class="thumbs">${documenti(d).map(f => `<div class="thumb">${isImg(f.name) ? "🖼️" : "📄"}<br>${esc(f.name.slice(0, 22))}</div>`).join("")}${nuovi.map((f, i) => `<div class="thumb">${f.mime.startsWith("image/") ? `<img src="${dataUrl(f)}">` : "📄<br>" + esc(f.name.slice(0, 22))}<button data-x="${i}">✕</button></div>`).join("")}</div>
       <div class="btns"><button class="btn" data-k="cam">📷 Foto</button><button class="btn" data-k="img">🖼️ ${window.SUL_PC ? "Immagine" : "Galleria"}</button><button class="btn" data-k="pdf">📄 PDF</button></div>
+      ${nuovi.length || documenti(d).length ? `<div class="btns"><button class="btn" id="dmLeggi">🔎 Leggi i dati dal documento</button></div>` : ""}
+      <div id="dmLetto">${letto}</div>
       <div class="btns"><button class="btn primary" id="dmSalva">💾 Salva</button></div><div id="dmOut"></div></div>`;
+    if(letti.length) letti.forEach(id => { const el = $("#" + id); if(el) el.classList.add("giallo"); });
     const leggi = () => { d.numero = $("#dmNum").value.trim(); d.ente = $("#dmEnte").value.trim(); d.emessa = $("#dmRil").value; d.scadenza = $("#dmScad").value; d.note = $("#dmNote").value.trim(); };
     document.querySelectorAll("#dmPers [data-p]").forEach(b => b.onclick = () => { leggi(); d.casa = b.dataset.p; disegna(); });
     document.querySelectorAll("#dmTipo [data-t]").forEach(b => b.onclick = () => { leggi(); d.tipo = b.dataset.t; disegna(); });
@@ -3680,9 +3740,10 @@ async function renderDocModifica(arg){
       leggi();
       const inp = document.createElement("input"); inp.type = "file"; inp.className = "hidden"; inp.multiple = b.dataset.k !== "cam";
       inp.accept = b.dataset.k === "pdf" ? "application/pdf" : "image/*"; if(b.dataset.k === "cam") inp.capture = "environment";
-      inp.onchange = async () => { for(const f of [...inp.files]){ try{ nuovi.push(await prepareFile(f)); }catch(e){ toast("Non riesco a leggere " + (f.name || "il file"), true); } } inp.remove(); disegna(); };
+      inp.onchange = async () => { for(const f of [...inp.files]){ try{ nuovi.push(await prepareFile(f)); }catch(e){ toast("Non riesco a leggere " + (f.name || "il file"), true); } } inp.remove(); disegna(); if(!d.numero && !d.scadenza) leggiOra(); };
       document.body.appendChild(inp); inp.click();
     });
+    if($("#dmLeggi")) $("#dmLeggi").onclick = () => { leggi(); leggiOra(); };
     $("#dmSalva").onclick = async () => {
       leggi(); const o = $("#dmOut");
       if(!d.casa){ esito(o, false, "Scegli di chi è il documento."); return; }
@@ -3713,6 +3774,22 @@ async function renderDocModifica(arg){
         setView("docScheda", d.id, true);
       }catch(e){ esito(o, false, e.message); $("#dmSalva").disabled = false; }
     };
+  };
+  // legge i file aggiunti (o, in modifica, quelli già salvati) e riempie solo i campi vuoti
+  const leggiOra = async () => {
+    const o = $("#dmLetto"); if(o) esito(o, null, "Leggo il documento…");
+    let files = nuovi.slice();
+    if(!files.length) try{ for(const f of documenti(d).slice(0, 2)) files.push({name:f.name, mime:mimeOf(f.name), data:await call("nasRead", d.cartella + "/" + f.name)}); }catch(e){}
+    if(!files.length){ if(o) esito(o, false, "Aggiungi prima la foto o il PDF."); return; }
+    const r = await leggiDocumento(files, d.tipo, m => { const x = $("#dmLetto"); if(x) esito(x, null, m); });
+    const campi = {numero:"dmNum", ente:"dmEnte", emessa:"dmRil", scadenza:"dmScad"}, trovati = [];
+    letti = [];
+    if(r.tipo && !vecchio && r.tipo !== normTipo(d.tipo)){ d.tipo = r.tipo; trovati.push("tipo"); }
+    for(const [k, id] of Object.entries(campi)) if(r[k] && !d[k]){ d[k] = r[k]; trovati.push({numero:"numero", ente:"rilasciato da", emessa:"rilascio", scadenza:"scadenza"}[k]); letti.push(id); }
+    const manca = ["numero", "scadenza"].filter(k => !d[k]);
+    letto = trovati.length ? `<div class="okline">✅ Letti: <b>${esc(trovati.join(", "))}</b>. Controllali sul documento (sono in giallo).</div>` + (manca.length ? `<div class="g-nota att" style="margin-top:6px">⚠️ Non ho trovato: <b>${esc(manca.join(", "))}</b>. Scrivilo tu.</div>` : "")
+      : `<div class="koline">⚠️ Non sono riuscito a leggere i dati${haGoogle() ? "" : " (con la chiave di Google la lettura delle foto è più precisa)"}: scrivili tu guardando il documento.</div>`;
+    disegna();
   };
   if(!pp.length){ setView("docPersone"); return; }
   disegna();
@@ -4029,7 +4106,7 @@ function renderGuida(){
 
   cap("documenti", "📁", "Documenti personali", `
     ${passo(1, "Nella Home tocca <b>📁 Documenti</b> → <b>👤 Persone</b> e aggiungi chi c'è in casa (Vito, Silvia, Mamma…).")}
-    ${passo(2, "Tocca <b>➕ Aggiungi un documento</b>: scegli la persona e il tipo (🪪 carta d'identità, 🚦 patente, 🛂 passaporto, 💳 tessera sanitaria), scrivi numero, rilascio e <b>scadenza</b>, e aggiungi le foto del fronte e del retro (o il PDF).")}
+    ${passo(2, "Tocca <b>➕ Aggiungi un documento</b>, scegli la persona e aggiungi le foto del fronte e del retro (o il PDF): l'app <b>legge da sola</b> numero, rilascio, scadenza e chi l'ha rilasciato. I campi letti sono <b>gialli</b>: controllali sul documento e correggi se serve. Se non legge, tocca <b>🔎 Leggi i dati dal documento</b> o scrivili tu.")}
     ${passo(3, "L'avviso arriva <b>" + GIORNI_PRIMA_DOC + " giorni prima</b> della scadenza: c'è il tempo per prendere l'appuntamento in Comune o in Motorizzazione. In alto compaiono i documenti <b>da rinnovare</b>.")}
     ${nota("Quando rinnovi un documento, aggiungi quello nuovo: quello vecchio resta nell'archivio come «Scaduto».")}`),
 
