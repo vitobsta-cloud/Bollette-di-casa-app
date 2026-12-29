@@ -4294,22 +4294,23 @@ const OMINO_SVG = `<svg width="140" height="140" viewBox="0 0 150 150" aria-labe
   <rect x="86" y="70" width="13" height="26" rx="6" fill="#2563eb" transform="rotate(-50 92 72)"/><circle cx="101" cy="86" r="6" fill="#f5c29a"/>
   <circle cx="118" cy="30" r="17" fill="#fff" stroke="#e2e8f0" stroke-width="1.5"/><rect x="110" y="20" width="16" height="20" rx="2" fill="#ccfbf1" stroke="#0F766E" stroke-width="1.3"/>
   <path d="M113 34 l3 3 l6-7" stroke="#16a34a" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`;
-const VOCI_PC = [["home","🏠","Home"],["acquisisci","📥","Acquisisci"],["archivio","🗂️","Archivio"],["scadenze","⏰","Scadenze"],["grafici","📊","Grafici"],["impostazioni","⚙️","Impostazioni"]];
+const VOCI_PC = [["home","🏠","Home"],["acquisisci","📥","Acquisisci"],["archivio","🗂️","Archivio"],["scadenze","⏰","Scadenze"],["grafici","📊","Grafici"],["veicoli","🚗","Veicoli"],["impostazioni","⚙️","Impostazioni"]];
 // a quale voce del menù appartiene la pagina aperta
-const sezionePC = v => v === "ente" || v === "dettaglio" ? "archivio" : /^imp|^invito$/.test(v) ? "impostazioni" : v;
+const sezionePC = v => ambito === "veicoli" ? "veicoli" : v === "ente" || v === "dettaglio" ? "archivio" : /^imp|^invito$/.test(v) ? "impostazioni" : v;
 async function disegnaMenuPC(){
   const nav = $("#pcNav"); if(!nav) return;
-  let urg = 0; try{ urg = (await allBollette()).filter(urgente).length; }catch(e){}
+  let urg = 0, urgV = 0; try{ const l = await allBollette(); urg = l.filter(b => !isVeicolo(b.casa) && urgente(b)).length; urgV = l.filter(b => isVeicolo(b.casa) && urgente(b) && !(b.previsto && daysLeft(b.scadenza) > sogliaGiorni(b))).length; }catch(e){}
   const sez = sezionePC(current);
   let verPC = ""; try{ verPC = A && A.versionePC ? A.versionePC() : ""; }catch(e){}
   nav.innerHTML = `<div class="brand">TR/<span>Bollette</span></div>
-    ${VOCI_PC.map(([k, ic, t]) => `<button class="mi${sez === k ? " on" : ""}" data-pcv="${k}"><span class="ic">${ic}</span>${t}${k === "scadenze" && urg ? `<span class="cnt">${urg}</span>` : sez === k ? `<span class="pt"></span>` : ""}</button>`).join("")}
+    ${VOCI_PC.map(([k, ic, t]) => `<button class="mi${sez === k ? " on" : ""}" data-pcv="${k}"><span class="ic">${ic}</span>${t}${k === "scadenze" && urg ? `<span class="cnt">${urg}</span>` : k === "veicoli" && urgV ? `<span class="cnt">${urgV}</span>` : sez === k ? `<span class="pt"></span>` : ""}</button>`).join("")}
     <div class="omino">${OMINO_SVG}<div class="cap">${esc(TITOLI[current] && current !== "home" ? TITOLI[current] : "Home")}</div></div>
     <div class="piede"><a data-pcv="guida">ℹ️ Info / Guida</a><div class="pcver">${VERSIONE}${verPC ? " — programma " + esc(verPC) : ""}</div></div>`;
-  nav.querySelectorAll("[data-pcv]").forEach(b => b.onclick = () => { if(!document.querySelector(".modal")) setView(b.dataset.pcv); });
+  // il menù a sinistra porta alle bollette; «Veicoli» alla sezione dei veicoli
+  nav.querySelectorAll("[data-pcv]").forEach(b => b.onclick = () => { if(document.querySelector(".modal")) return; const v = b.dataset.pcv; if(v === "acquisisci"){ apriAcquisisci("case"); return; } if(v !== "veicoli" && ambito !== "case"){ ambito = "case"; filtroCasa = ""; } setView(v); });
 }
 // tasti funzione (come TR/Commander): funzionano anche dalla tastiera
-const TASTI_PC = [["F2","Acquisisci",() => setView("acquisisci")],["F3","Archivio",() => setView("archivio")],["F4","Scadenze",() => setView("scadenze")],
+const TASTI_PC = [["F2","Acquisisci",() => apriAcquisisci(ambito)],["F3","Archivio",() => setView("archivio")],["F4","Scadenze",() => setView("scadenze")],
   ["F5","Aggiorna",() => collegaArchivio(true, true)],
   ["F6","Grafici",() => setView("grafici")],
   ["F9","Cerca",async () => { if(current !== "archivio") await setView("archivio"); setTimeout(() => { const q = $("#q"); if(q){ q.focus(); q.select(); } }, 60); }],
