@@ -102,6 +102,42 @@ namespace BolletteDiCasa
             }));
         }
 
+        // ---------- copia di tutto l'archivio (zip) ----------
+        public void esportaTutto(string id)
+        {
+            f.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    using (var d = new SaveFileDialog { FileName = "BolletteDiCasa_archivio_" + DateTime.Now.ToString("yyyy-MM-dd") + ".zip", Filter = "Zip (*.zip)|*.zip",
+                        InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Title = "Dove salvo la copia di tutto l'archivio?" })
+                    {
+                        if (d.ShowDialog(f) != DialogResult.OK) { f.Rispondi(id, false, "Annullato: nessuna copia creata."); return; }
+                        var dest = d.FileName;
+                        InSottofondo(id, () => Copia.Esporta(f, dest));
+                    }
+                }
+                catch (Exception e) { f.Rispondi(id, false, e.Message); }
+            }));
+        }
+        public void importaTuttoScegli(string id)
+        {
+            f.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    using (var d = new OpenFileDialog { Filter = "Zip (*.zip)|*.zip", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Title = "Scegli la copia dell'archivio (zip)" })
+                    {
+                        if (d.ShowDialog(f) != DialogResult.OK) { f.Rispondi(id, false, "Annullato."); return; }
+                        var p = d.FileName;
+                        InSottofondo(id, () => Copia.Analizza(f, p));
+                    }
+                }
+                catch (Exception e) { f.Rispondi(id, false, e.Message); }
+            }));
+        }
+        public void importaTuttoApplica(string id) => InSottofondo(id, () => Copia.Applica(f));
+
         // ---------- aggiornamento dell'interfaccia (come sul telefono) ----------
         public string getPendingUpdate() => Aggiornamenti.InAttesa();
         public void applyUpdate() => f.BeginInvoke((Action)(() => { if (Aggiornamenti.Applica()) f.Ricarica(); }));

@@ -83,7 +83,7 @@ namespace BolletteDiCasa
             return parti.Length == 0 ? radice : radice + @"\" + string.Join(@"\", parti);
         }
 
-        static bool Salta(string nome) => nome.StartsWith(".") || nome.StartsWith("@") || nome.StartsWith("#") || nome.StartsWith("_Cestino")
+        internal static bool Salta(string nome) => nome.StartsWith(".") || nome.StartsWith("@") || nome.StartsWith("#") || nome.StartsWith("_Cestino")
             || nome.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase) || nome.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
 
         // ---------- collegamento (con utente e password, se Windows non è già collegato) ----------
@@ -128,6 +128,12 @@ namespace BolletteDiCasa
         }
 
         // ---------- operazioni (le stesse del telefono) ----------
+
+        /// <summary>Cartella principale dell'archivio, dopo essersi collegati al NAS.</summary>
+        public static string RadiceCollegata()
+        {
+            lock (blocco) { var c = Collega(); var r = Radice(c); if (!Directory.Exists(r)) throw new DirectoryNotFoundException("Cartella dell'archivio non trovata."); return r; }
+        }
 
         public static string Ping()
         {
