@@ -519,13 +519,27 @@ const TIPI_BASE = [
   {k:"IMU", ic:"🏛️", bg:"#fce7f3", u:""},
   {k:"Condominio", ic:"🏢", bg:"#f3f4f6", u:""}];
 const TIPO_ALTRO = {k:"Altro", ic:"📄", bg:"#f1f5f9", u:""};
+/* tipi dei veicoli: l'avviso arriva 30 giorni prima, e dopo il pagamento si crea da sola la scadenza successiva (prevista) */
+const TIPI_VEICOLO = [
+  {k:"Bollo", ic:"🚘", bg:"#e0f2fe", u:"", veicolo:true, mesi:12},
+  {k:"Assicurazione", ic:"🛡️", bg:"#dcfce7", u:"", veicolo:true, mesi:12},
+  {k:"Revisione", ic:"🔧", bg:"#fef3c7", u:"", veicolo:true, mesi:24}];
+const TIPI_VEICOLI = {auto:{ic:"🚗", t:"Auto"}, camper:{ic:"🚐", t:"Camper"}, scooter:{ic:"🛵", t:"Scooter"}};
+const GIORNI_PRIMA_VEICOLI = 30;
 const ALIAS_TIPI = {"telefono e internet":"Telefono", "imu comunale":"IMU", "imu e tasse":"IMU", "rifiuti tari":"Rifiuti (TARI)", "tari":"Rifiuti (TARI)", "rifiuti":"Rifiuti (TARI)"};
 /* tipi: quelli di base + quelli aggiunti dall'utente (case.json) + Altro, sempre per ultimo */
-const tipi = () => TIPI_BASE.concat((settings().tipiExtra || []).map(t => ({k:t.k, ic:t.ic || "📄", bg:"#f1f5f9", u:"", extra:true}))).concat([TIPO_ALTRO]);
+const tipi = () => TIPI_BASE.concat(TIPI_VEICOLO).concat((settings().tipiExtra || []).map(t => ({k:t.k, ic:t.ic || "📄", bg:"#f1f5f9", u:"", extra:true}))).concat([TIPO_ALTRO]);
 const normTipo = t => { const x = String(t || "").trim(), a = ALIAS_TIPI[x.toLowerCase()]; return a || (tipi().find(y => y.k.toLowerCase() === x.toLowerCase()) || {}).k || x; };
 const tipoInfo = t => { const n = normTipo(t); return tipi().find(x => x.k === n) || Object.assign({}, TIPO_ALTRO, n ? {k:n} : {}); };
 /* ---------- Case ---------- */
 const caseCasa = () => settings().case || [];
+const soloCase = () => caseCasa().filter(c => !c.veicolo);
+const veicoli = () => caseCasa().filter(c => c.veicolo);
+const isVeicolo = nome => !!nome && caseCasa().some(c => c.nome === nome && c.veicolo);
+const tipoVeicolo = t => TIPI_VEICOLO.some(x => x.k === normTipo(t));
+const tipiPer = casa => isVeicolo(casa) ? TIPI_VEICOLO.concat([TIPO_ALTRO]) : tipi().filter(t => !t.veicolo);
+// giorni di preavviso: i veicoli un mese prima, le bollette come scelto negli Avvisi
+const sogliaGiorni = b => isVeicolo(b.casa) || tipoVeicolo(b.tipo) ? GIORNI_PRIMA_VEICOLI : 7;
 const piuCase = () => caseCasa().length > 1;
 const casaInfo = nome => caseCasa().find(c => c.nome === nome) || {nome:nome || "", icona:"🏠", indirizzo:""};
 const ICONE_CASA = ["🏠","👵","👴","🏡","🏖️","⛰️","🏢","🏬","🌳","🚗"];
@@ -545,11 +559,12 @@ function statoInfo(b){
   if(g === null) return {cls:"none", label:"Da pagare · scadenza mancante", giorni:null};
   if(g < 0) return {cls:"bad", label:`Scaduta da ${-g} ${-g === 1 ? "giorno" : "giorni"}`, giorni:g};
   if(g === 0) return {cls:"bad", label:"Scade oggi", giorni:0};
-  if(g <= 7) return {cls:"warn", label:`Scade tra ${g} ${g === 1 ? "giorno" : "giorni"}`, giorni:g};
+  if(g <= sogliaGiorni(b)) return {cls:"warn", label:`${b.previsto ? "Prevista tra" : "Scade tra"} ${g} ${g === 1 ? "giorno" : "giorni"}`, giorni:g};
+  if(b.previsto) return {cls:"fut", label:"Prevista per il " + fmtDate(b.scadenza), giorni:g};
   return {cls:"fut", label:"Da pagare entro il " + fmtDate(b.scadenza), giorni:g};
 }
 const daPagare = b => b.stato !== "pag" && b.stato !== "dom" && b.stato !== "cred";
-const urgente = b => daPagare(b) && b.scadenza && daysLeft(b.scadenza) <= 7;
+const urgente = b => daPagare(b) && b.scadenza && daysLeft(b.scadenza) <= sogliaGiorni(b);
 const nomeEnte = b => [b.ente || "Ente sconosciuto", b.tipo ? normTipo(b.tipo) : ""].filter(Boolean).join(" - ");
 /* Ordine delle cartelle dell'archivio: cfa = Casa/Fornitore/Anno (predefinito), caf = Casa/Anno/Fornitore, fa = Fornitore/Anno (senza casa) */
 const ORDINI = {
@@ -560,6 +575,7 @@ const ordineCartelle = () => ORDINI[settings().ordineCartelle] ? settings().ordi
 // percorso completo di una bolletta: l'ultima cartella (data, importo) resta sempre uguale
 function percorsoIn(ordine, casa, enteCartella, anno, ultima){
   const c = casa ? safeName(casa) : "";
+  if(c && isVeicolo(casa)) return ["Veicoli", c, enteCartella, anno].concat(ultima).join("/");
   const p = ordine === "caf" ? [c, anno, enteCartella] : ordine === "fa" ? [enteCartella, anno] : [c, enteCartella, anno];
   return p.filter(Boolean).concat(ultima).join("/");
 }
@@ -631,6 +647,7 @@ function dataDa(m){
 const tutteDate = s => [...String(s).matchAll(new RegExp(DATA_RX, "gi"))].map(dataDa).filter(Boolean);
 const ultimoGiorno = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
+const ASSICURAZIONI = ["UnipolSai","Unipol","Generali","Allianz Direct","Allianz","AXA","Zurich","Reale Mutua","Cattolica","Vittoria Assicurazioni","Groupama","Sara Assicurazioni","Verti","Prima Assicurazioni","Genertel","ConTe.it","Linear","Quixa","Direct Line","Itas","HDI","Helvetia","Italiana Assicurazioni","Bene Assicurazioni","Sogessur","Genialloyd"];
 function parseBolletta(text){
   const T = String(text || "").replace(/ /g, " ")
     .replace(/(^|\n)\s*(\d{1,2})\s*\n\s*(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\s*\n\s*(\d{4})\s*(?=\n|$)/gi, "$1$2 $3 $4");
@@ -878,6 +895,30 @@ function parseBolletta(text){
       if(y === oggi.slice(0, 4)){ r.scadenza = oggi <= y + "-06-16" ? y + "-06-16" : y + "-12-16"; r.scadSuggerita = true; }
     }
   }
+  // ---- veicoli: bollo, assicurazione, revisione. La targa serve a scegliere il veicolo ----
+  const TU = T.toUpperCase(), tg = TU.match(/TARGA[\s:.]*([A-Z]{2}\s?\d{3}\s?[A-Z]{2}|[A-Z]{2}\s?\d{5}|[A-Z0-9]{5,7})\b/) || TU.match(/\b([A-Z]{2}\s?\d{3}\s?[A-Z]{2})\b/);
+  if(tg) r.targa = tg[1].replace(/\s/g, "");
+  const veic = /tassa\s+automobilistica|tasse\s+automobilistiche|bollo\s+(?:auto|moto|veicol)/i.test(T) ? "Bollo"
+    : /revisione/i.test(T) && /veicol|targa|motorizzazione|centro\s+revision|esito|chilometr|\bkm\b/i.test(T) ? "Revisione"
+    : /polizza|quietanza|r\.\s?c\.\s?a\.?|\brca\b|responsabilit[aà]\s+civile|assicuraz/i.test(T) && (r.targa || /autovettur|motocicl|ciclomot|camper|autocarav|veicolo/i.test(T)) ? "Assicurazione" : "";
+  if(veic){
+    r.tipo = veic; r.veicolo = true; r.pod = ""; r.consumo = ""; r.unita = ""; r.lettura = ""; r.indirizzo = "";
+    // l'ente si scrive solo se è chiaro: nel dubbio resta vuoto
+    if(veic === "Bollo"){
+      const reg = T.match(/(?:regione|provincia\s+autonoma\s+di)[ \t]+([a-zà-ù]+(?:[ \t-](?:friuli|venezia|giulia|emilia|romagna|alto|adige|aosta|valle)[a-zà-ù]*)*)/i);
+      const bello = w => w.toLowerCase().replace(/(^|[ -])\S/g, c => c.toUpperCase());
+      r.ente = reg ? (/provincia/i.test(reg[0]) ? "Provincia di " : "Regione ") + bello(reg[1]) : /\baci\b/i.test(T) ? "ACI" : "";
+    }
+    // importo: quello vicino a "importo / totale / premio / pagato", altrimenti il più grande scritto
+    if(!(Number(r.importo) > 0)){
+      const vic = T.match(/(?:importo(?:\s+(?:pagato|totale|versato))?|totale(?:\s+(?:pagato|versato|da\s+pagare))?|premio(?:\s+(?:lordo|totale|pagato))?|pagato|tariffa)[^\d\n]{0,25}(\d{1,3}(?:\.\d{3})*,\d{2}|\d+[.,]\d{2})/i);
+      const tutti = importiIn(T);
+      const v = vic ? num(vic[1]) : tutti.length ? Math.max(...tutti) : NaN;
+      if(v > 0 && v < 20000) r.importo = Math.round(v * 100) / 100;
+    }
+    if(veic === "Assicurazione"){ const ass = ASSICURAZIONI.find(n => new RegExp("\\b" + n.replace(/\s/g, "\\s?") + "\\b", "i").test(T)); r.ente = ass || ""; }
+    if(veic === "Revisione" && !/revision|officin|motorizzazione|autofficina|gomm/i.test(r.ente || "")) r.ente = "";
+  }
   // date nel futuro lontano o prima del 2000: scartate
   for(const k of ["scadenza","emessa","periodoDa","periodoA"]) if(r[k] && (r[k] < "2000-01-01" || daysLeft(r[k]) > 400)) r[k] = "";
   if(r.periodoDa && r.periodoA && r.periodoDa > r.periodoA){ const x = r.periodoDa; r.periodoDa = r.periodoA; r.periodoA = x; }
@@ -1107,12 +1148,13 @@ function setSync(s){
 }
 const INFO_FILE = "bolletta.json";
 const CAMPI = ["casa","ente","tipo","importo","scadenza","emessa","numero","periodoDa","periodoA","stato","pagataIl","pagataCon","codiceCliente","pod","indirizzo","consumo","unita","lettura","note",
-  "aggiuntoDa","aggiuntoDaId","aggiuntoIl","modificatoDa","modificatoIl","datiAuto"];
+  "aggiuntoDa","aggiuntoDaId","aggiuntoIl","modificatoDa","modificatoIl","datiAuto","previsto"];
 /* Una cartella dell'archivio → una bolletta. Se manca bolletta.json, i dati vengono dal nome delle cartelle */
 function entryFromFolder(f){
   // Casa/Ente - Tipo/data  (oppure, prima delle case: Ente - Tipo/data)
   // qualunque ordine: Casa/Fornitore/Anno/data, Casa/Anno/Fornitore/data, Fornitore/Anno/data, oppure senza anno (archivi vecchi)
-  const parts = f.path.split("/").filter(Boolean), last = parts[parts.length - 1] || "";
+  let parts = f.path.split("/").filter(Boolean); const last = parts[parts.length - 1] || "";
+  if(parts[0] === "Veicoli" && parts.length >= 3) parts = parts.slice(1);   // Veicoli/Camper Ducato AB123CD/ACI - Bollo/2026/…
   const sopra = parts.slice(0, -1).filter(x => !/^\d{4}$/.test(x));
   const primo = sopra.length ? sopra[sopra.length - 1] : "", casaCartella = sopra.length > 1 ? sopra[0] : "";
   const b = newDraft(); delete b.pendingFiles;
@@ -1433,7 +1475,7 @@ async function spostaBolletta(b, campi, avanza){
 let current = "";
 const TITOLI = {home:"Bollette di casa", acquisisci:"Acquisisci", archivio:"Archivio", ente:"Archivio", scadenze:"Scadenze", impostazioni:"Impostazioni", dettaglio:"Bolletta", grafici:"Grafici",
   impDest:"Dove salvare", impAvvisi:"Avvisi di scadenza", impLett:"Lettura bollette", impBackup:"Backup e catalogo", impInfo:"Informazioni", impStampa:"Stampa",
-  impUtenti:"Utenti di casa", impUtente:"Utente", impCase:"Le mie case", impCasa:"Casa", impTipi:"Tipi di bolletta", impCartelle:"Cartelle dell'archivio", impRicevute:"Importa ricevute", invito:"Entra con un invito", guida:"Guida all'uso"};
+  impUtenti:"Utenti di casa", impUtente:"Utente", impCase:"Le mie case", impCasa:"Casa", impTipi:"Tipi di bolletta", impCartelle:"Cartelle dell'archivio", impVeicoli:"I miei veicoli", impVeicolo:"Veicolo", impRicevute:"Importa ricevute", invito:"Entra con un invito", guida:"Guida all'uso"};
 let currentArg, navStack = [];
 function setView(v, arg, isBack){
   if(!isBack){
@@ -1449,7 +1491,7 @@ function setView(v, arg, isBack){
   window.scrollTo(0, 0);
   return ({home:renderHome, acquisisci:renderAcquisisci, archivio:renderArchivio, ente:renderEnte, scadenze:renderScadenze, impostazioni:renderImpostazioni, dettaglio:renderDettaglio, grafici:renderGrafici,
     impDest:renderImpDest, impAvvisi:renderImpAvvisi, impLett:renderImpLett, impBackup:renderImpBackup, impInfo:renderImpInfo, impStampa:renderImpStampa,
-    impUtenti:renderImpUtenti, impUtente:renderImpUtente, impCase:renderImpCase, impCasa:renderImpCasa, impTipi:renderImpTipi, impCartelle:renderImpCartelle, impRicevute:renderImpRicevute, invito:renderInvito, guida:renderGuida})[v](arg);
+    impUtenti:renderImpUtenti, impUtente:renderImpUtente, impCase:renderImpCase, impCasa:renderImpCasa, impTipi:renderImpTipi, impCartelle:renderImpCartelle, impVeicoli:renderImpVeicoli, impVeicolo:renderImpVeicolo, impRicevute:renderImpRicevute, invito:renderInvito, guida:renderGuida})[v](arg);
 }
 $("#hBack").onclick = () => window.onAndroidBack();
 $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric", month:"long", year:"numeric"});
@@ -1457,8 +1499,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.42";
+const VERSIONE = "v1.43";
 const CRONOLOGIA = [
+  {v:"v1.43", d:"29/12/2026", n:["🚗 Veicoli: Impostazioni → «I miei veicoli» (auto, camper, scooter con la targa). Per ogni veicolo archivi bollo, assicurazione e revisione, con le ricevute, nella cartella «Veicoli» del NAS.", "Dopo il pagamento l'app crea la scadenza successiva prevista (bollo +1 anno, assicurazione a fine polizza, revisione +2 anni) e avvisa 30 giorni prima.", "Spesa dei veicoli separata da quella delle case, nella Home e nei Grafici (filtro «🚗 Tutti i veicoli»)."]},
   {v:"v1.42", d:"29/12/2026", n:["Sul computer (programma 1.0.3): Impostazioni → Backup e catalogo → «📦 Esporta tutto» crea uno zip con tutto l'archivio (case, bollette, PDF, foto, ricevute); «📥 Importa tutto» lo riprende e aggiunge solo quello che manca, senza cancellare né sovrascrivere niente."]},
   {v:"v1.41", d:"29/12/2026", n:["Impostazioni → «🧾 Importa ricevute»: scegli tante ricevute insieme (PDF o foto), l'app legge importo e data e le abbina da sola alle bollette. Quelle incerte sono gialle e le scegli tu; poi «💾 Salva» e ogni ricevuta va nella cartella della sua bolletta."]},
   {v:"v1.40", d:"29/12/2026", n:["Ricevuta del pagamento: quando segni una bolletta come pagata puoi allegare il PDF o la foto della ricevuta. Viene salvata nella cartella della bolletta (ricevuta_data.pdf) e nella scheda la trovi sotto «🧾 Ricevuta del pagamento»; se non ce l'hai subito, la aggiungi dopo con «🧾 Aggiungi la ricevuta».", "Sul computer il messaggio «Nessuna lettura accesa» ora indica «💻 Lettura sul computer»."]},
@@ -1572,10 +1615,12 @@ function bindFooter(){ const b = $("#verBtn"); if(b) b.onclick = showCronologia;
 function tile(v, ic, bg, t1, t2, extra){ return `<div class="tile" data-v="${v}"><div class="ic" style="background:${bg}">${ic}</div><div class="tx"><div class="t1">${t1}${extra || ""}</div><div class="t2">${t2}</div></div><div class="chev">›</div></div>`; }
 async function renderHome(){
   const list = await allBollette(), anno = new Date().getFullYear();
-  const dp = list.filter(daPagare), tot = dp.reduce((t, b) => t + (Number(b.importo) || 0), 0);
+  // le scadenze previste lontane (bollo dell'anno prossimo…) non contano ancora tra quelle da pagare
+  const dp = list.filter(b => daPagare(b) && !(b.previsto && b.scadenza && daysLeft(b.scadenza) > sogliaGiorni(b))), tot = dp.reduce((t, b) => t + (Number(b.importo) || 0), 0);
   const urg = list.filter(urgente).length, scad = dp.filter(b => b.scadenza && daysLeft(b.scadenza) < 0).length;
   const dom = list.filter(b => b.stato === "dom" && b.scadenza && daysLeft(b.scadenza) >= 0).length;
-  const spesa = list.filter(b => dataRif(b).startsWith(String(anno))).reduce((t, b) => t + (Number(b.importo) || 0), 0);
+  const spesaDi = l => l.filter(b => dataRif(b).startsWith(String(anno))).reduce((t, b) => t + (Number(b.importo) || 0), 0);
+  const spesa = spesaDi(list.filter(b => !isVeicolo(b.casa))), spesaV = spesaDi(list.filter(b => isVeicolo(b.casa)));
   const nDaCaricare = list.filter(a => a.daCaricare).length;
   const nuovi = list.filter(nuovoPerMe), daChi = [...new Set(nuovi.map(a => a.aggiuntoDa).filter(Boolean))];
   const oggi = new Date().toLocaleDateString("it-IT", {weekday:"long", day:"numeric", month:"long", year:"numeric"}).replace(/^\w|\s\w/g, c => c.toUpperCase());
@@ -1584,7 +1629,7 @@ async function renderHome(){
     <div class="hero">
       <div class="logo">${LOGO_SVG}</div>
       <div class="day">${esc(oggi)}</div>
-      <div class="sum">${list.length ? `<a href="#" data-go="scadenze"><b>Da pagare</b>: ${dp.length} ${dp.length === 1 ? "bolletta" : "bollette"}${tot ? " · " + euro(tot) : ""}</a>${scad ? `<br><span style="color:var(--bad)">⚠️ Scadute non pagate: ${scad}</span>` : ""}<br>${dom ? `Domiciliate in arrivo: ${dom} · ` : ""}Spesa ${anno}: ${euro(spesa) || "0 €"}` : "Nessuna bolletta ancora: inizia da <b>Acquisisci</b>."}${nDaCaricare ? `<br>⏳ Da caricare nell'archivio: ${nDaCaricare}` : ""}</div>
+      <div class="sum">${list.length ? `<a href="#" data-go="scadenze"><b>Da pagare</b>: ${dp.length} ${dp.length === 1 ? "bolletta" : "bollette"}${tot ? " · " + euro(tot) : ""}</a>${scad ? `<br><span style="color:var(--bad)">⚠️ Scadute non pagate: ${scad}</span>` : ""}<br>${dom ? `Domiciliate in arrivo: ${dom} · ` : ""}Spesa ${anno}: ${veicoli().length ? "case " : ""}${euro(spesa) || "0 €"}${veicoli().length ? " · veicoli " + (euro(spesaV) || "0 €") : ""}` : "Nessuna bolletta ancora: inizia da <b>Acquisisci</b>."}${nDaCaricare ? `<br>⏳ Da caricare nell'archivio: ${nDaCaricare}` : ""}</div>
     </div>
     ${nuovi.length ? `<div class="banner info" id="bNuovi" style="cursor:pointer"><div>🆕 <b>${nuovi.length} ${nuovi.length > 1 ? "nuove bollette" : "nuova bolletta"} da ${esc(daChi.join(" e "))}</b><br><small>tocca per vederle</small></div></div>` : ""}
     ${puo("aggiungere") ? tile("acquisisci", "📥", "#ccfbf1", "Acquisisci", "PDF dall'email o foto della bolletta") : ""}
@@ -1653,7 +1698,7 @@ async function renderAcquisisci(edit){
       ${caseCasa().length ? `<label>Casa</label><div class="seg" id="segCasa">${caseCasa().map(c => `<button data-c="${esc(c.nome)}"${c.nome === draft.casa ? ' class="on"' : ""}>${esc(c.icona || "🏠")} ${esc(c.nome)}</button>`).join("")}</div><div id="casaNota"></div>` : ""}
       <div class="row">
         <div><label>Ente (fornitore)</label><input id="fEnte" list="dlEnti" autocomplete="off"></div>
-        <div><label>Tipo</label><select id="fTipo"><option value=""></option>${opt(tipi().map(t => t.k).concat(draft.tipo && !tipi().some(t => t.k === normTipo(draft.tipo)) ? [draft.tipo] : []), normTipo(draft.tipo))}</select></div>
+        <div><label>Tipo</label><select id="fTipo"><option value=""></option>${opt(tipiPer(draft.casa).map(t => t.k).concat(draft.tipo && !tipiPer(draft.casa).some(t => t.k === normTipo(draft.tipo)) ? [draft.tipo] : []), normTipo(draft.tipo))}</select></div>
       </div>
       <datalist id="dlEnti"></datalist>
       <div class="row">
@@ -1745,15 +1790,18 @@ async function renderAcquisisci(edit){
 }
 /* Scelta della casa in Acquisisci */
 function cardCasa(){
-  const l = caseCasa();
+  const l = soloCase(), vv = veicoli();
+  const riga = c => `<button class="bigpick" data-casa="${esc(c.nome)}"><span class="ic" style="background:${c.veicolo ? "#fef3c7" : "#e0f2fe"}">${esc(c.icona || "🏠")}</span><span><span class="t1">${esc(c.nome)}</span>${c.indirizzo ? `<br><span class="t2">${esc(c.indirizzo)}</span>` : c.veicolo ? `<br><span class="t2">${esc((TIPI_VEICOLI[c.veicolo] || {}).t || "Veicolo")} · bollo, assicurazione, revisione</span>` : ""}</span></button>`;
+  if(!l.length && vv.length) return `<div class="card" id="cardCasa"><h2>🚗 Per quale veicolo?</h2>${vv.map(riga).join("")}<p class="muted" style="margin-top:12px">Per le bollette di casa aggiungi una casa: Impostazioni → <b>Le mie case</b>.</p></div>`;
   if(!l.length) return `<div class="card" id="cardCasa"><h2>🏠 Prima di tutto: la tua casa</h2>
     <p class="muted">Le bollette si dividono per casa (la tua, quella della mamma…). Scrivi il nome della prima casa: diventa la sua cartella nell'archivio. Le altre le aggiungi quando vuoi da Impostazioni → Le mie case.</p>
     <label>Nome della casa</label><input id="ncNome" placeholder="es. Casa mia" autocomplete="off">
     <label>Indirizzo (facoltativo, aiuta a riconoscere le bollette)</label><input id="ncInd" placeholder="es. Via Roma 12, Bari" autocomplete="off">
     <div class="btns"><button class="btn primary" id="ncCrea">🏠 Crea la casa</button></div><div id="ncOut"></div></div>`;
-  return `<div class="card" id="cardCasa"><h2>🏠 Per quale casa?</h2>
-    ${l.map(c => `<button class="bigpick" data-casa="${esc(c.nome)}"><span class="ic" style="background:#e0f2fe">${esc(c.icona || "🏠")}</span><span><span class="t1">${esc(c.nome)}</span>${c.indirizzo ? `<br><span class="t2">${esc(c.indirizzo)}</span>` : ""}</span></button>`).join("")}
-    <p class="muted" style="margin-top:12px">Per aggiungere una casa: Impostazioni → <b>Le mie case</b>.</p></div>`;
+  return `<div class="card" id="cardCasa"><h2>🏠 Per quale casa${vv.length ? " o veicolo" : ""}?</h2>
+    ${l.map(riga).join("")}
+    ${vv.length ? `<div class="sec" style="margin-top:12px">🚗 Veicoli</div>${vv.map(riga).join("")}` : ""}
+    <p class="muted" style="margin-top:12px">Per aggiungere una casa: Impostazioni → <b>Le mie case</b>. Per un veicolo: Impostazioni → <b>I miei veicoli</b>.</p></div>`;
 }
 function bindCardCasa(){
   document.querySelectorAll("[data-casa]").forEach(b => b.onclick = () => { draft.casa = b.dataset.casa; salvaBozza(); renderAcquisisci(); });
@@ -2004,6 +2052,9 @@ async function doLeggi(testoIncollato){
     const forseDom = (r.stato === "dom" || !!r.forseDom) && draft.stato !== "dom" && !draft._edit;
     if(!draft._edit) draft.datiAuto = true;
     let casaTrovata = "";
+    // veicolo: la targa letta sceglie il veicolo giusto
+    if(!draft._edit && r.targa){ const v = veicoli().find(c => String(c.targa || "").replace(/\s/g, "").toUpperCase() === r.targa); if(v && draft.casa !== v.nome){ draft.casa = v.nome; casaTrovata = "dalla targa " + v.targa; } }
+    if(!draft._edit && r.veicolo && !isVeicolo(draft.casa) && veicoli().length === 1){ draft.casa = veicoli()[0].nome; casaTrovata = "(è l'unico veicolo)"; }
     if(!draft.casa && caseCasa().length){ const g = await indovinaCasa(draft); if(g){ draft.casa = g.casa; casaTrovata = g.perche; } }
     // F24: il Comune si prende dall'ultima bolletta dello stesso tipo della stessa casa (il codice letto può essere sbagliato)
     if(r.f24 && !draft._edit && /^Comune( \(|$)/.test(draft.ente || "")){
@@ -2022,7 +2073,7 @@ async function doLeggi(testoIncollato){
       + (forseDom ? `<div class="g-nota" style="margin-top:8px">💡 Nella bolletta c'è una frase sull'addebito in conto. L'ho lasciata <b>da pagare</b>. Solo se sei sicuro che si paga da sola, tocca «Domiciliata».</div>` : "")
       + (modoLettura.startsWith("solo telefono") ? ` <button class="btn small" id="bRiprovaOn">🔄 Riprova online</button>` : "");
     if($("#bRiprovaOn")) $("#bRiprovaOn").onclick = () => doLeggi();
-    if(casaTrovata && $("#casaNota")) $("#casaNota").innerHTML = `<div class="okline" style="margin-top:6px">✅ Casa riconosciuta ${esc(casaTrovata)}. Se non è giusta, tocca l'altra.</div>`;
+    if(casaTrovata && $("#casaNota")) $("#casaNota").innerHTML = `<div class="okline" style="margin-top:6px">✅ ${isVeicolo(draft.casa) ? "Veicolo" : "Casa"} riconosciut${isVeicolo(draft.casa) ? "o" : "a"} ${esc(casaTrovata)}. Se non è giust${isVeicolo(draft.casa) ? "o" : "a"}, tocca l'altr${isVeicolo(draft.casa) ? "o" : "a"}.</div>`;
     else if(caseCasa().length && !draft.casa && $("#casaNota")) $("#casaNota").innerHTML = `<div class="g-nota att" style="margin-top:6px">⚠️ Tocca la casa di questa bolletta.</div>`;
   }catch(e){
     stEl.innerHTML = `<span style="color:var(--bad)">❌ ${esc(e.message)}</span>`;
@@ -2054,7 +2105,10 @@ async function doSalva(){
   const giaPdf = documenti(a).filter(f => extOf(f.name) === "pdf").length, giaImg = documenti(a).filter(f => isImg(f.name)).length;
   let np = giaPdf, ni = giaImg;
   a.pendingFiles.forEach(f => { if(isRicevuta(f.name)) return; if(f.mime === "application/pdf"){ np++; f.name = np === 1 ? "bolletta.pdf" : `bolletta_${np}.pdf`; } else { ni++; f.name = `bolletta_${ni}.${extOf(f.name) || "jpg"}`; } });
-  const spostare = a._edit && (a._casaOrig || "") !== (a.casa || "");
+  const spostare = a._edit && (a._casaOrig || "") !== (a.casa || ""), eraNuova = !a._edit;
+  // una prevista con il documento vero (o pagata) non è più prevista
+  if(a.previsto && (a.stato === "pag" || a.pendingFiles.some(f => !isRicevuta(f.name)))) a.previsto = "";
+  if(!a.previsto) delete a.previsto;
   const senzaDoc = !a.pendingFiles.some(f => !isRicevuta(f.name)) && !documenti(a).length;
   if(a.ricevuta && a.stato === "pag"){ a.ricevuta.name = nomeRicevuta(a, a.ricevuta); a.pendingFiles.push(a.ricevuta); }
   delete a.ricevuta;
@@ -2075,6 +2129,8 @@ async function doSalva(){
   await putBolletta(a); syncReminders();
   if(a.stato === "pag" && A && A.annullaNotifica) A.annullaNotifica(a.id);
   draft = null; lastText = ""; dubbiLettura = {}; cancellaBozza();
+  if(eraNuova && isVeicolo(a.casa)) await togliPreviste(a);
+  if(a.stato === "pag") await avvisaPrevista(a);
   toast(msg, a.daCaricare);
   navStack = navStack.filter(x => x.v !== "acquisisci");
   current = "home"; currentArg = undefined;
@@ -2120,11 +2176,13 @@ function gruppiEnti(list){
 /* Riga di scelta della casa (Tutte, Casa mia, Casa mamma…): compare solo con più case */
 function chipsCase(){
   if(!piuCase()) return "";
-  if(filtroCasa && !caseCasa().some(c => c.nome === filtroCasa)) filtroCasa = "";
-  return `<div class="chips">${[{nome:"", icona:"", t:"Tutte"}].concat(caseCasa()).map(c => `<button class="chip${filtroCasa === c.nome ? " on" : ""}" data-fc="${esc(c.nome)}">${c.t ? c.t : esc((c.icona || "🏠") + " " + c.nome)}</button>`).join("")}</div>`;
+  if(filtroCasa && !/^__/.test(filtroCasa) && !caseCasa().some(c => c.nome === filtroCasa)) filtroCasa = "";
+  if(filtroCasa === "__veicoli" && !veicoli().length) filtroCasa = "";
+  const gruppi = veicoli().length ? [{nome:"__case", t:"🏠 Tutte le case"}].concat(soloCase(), [{nome:"__veicoli", t:"🚗 Tutti i veicoli"}], veicoli()) : soloCase();
+  return `<div class="chips">${[{nome:"", icona:"", t:"Tutte"}].concat(gruppi).map(c => `<button class="chip${filtroCasa === c.nome ? " on" : ""}" data-fc="${esc(c.nome)}">${c.t ? c.t : esc((c.icona || "🏠") + " " + c.nome)}</button>`).join("")}</div>`;
 }
 function bindChipsCase(ridisegna){ document.querySelectorAll("[data-fc]").forEach(b => b.onclick = () => { filtroCasa = b.dataset.fc; ridisegna(); }); }
-const nellaCasa = b => !filtroCasa || b.casa === filtroCasa;
+const nellaCasa = b => !filtroCasa || (filtroCasa === "__case" ? !isVeicolo(b.casa) : filtroCasa === "__veicoli" ? isVeicolo(b.casa) : b.casa === filtroCasa);
 const pillCasa = b => piuCase() && b.casa ? `<span class="pill casa">${esc(casaInfo(b.casa).icona || "🏠")} ${esc(b.casa)}</span> ` : "";
 let annoArch = "", ultimoAutoAgg = 0;
 async function renderArchivio(filtro, giaAggiornato){
@@ -2210,7 +2268,7 @@ function entryHTML(a){
   return `<div class="entry${nv ? " nuovo" : ""}" data-id="${esc(a.id)}"><div class="ico" style="background:${ti.bg}">${ti.ic}</div>
     <div class="txt"><div class="t1">${esc(a.ente || "(senza ente)")}${nv ? ` <span class="pill nuovo">NUOVO</span>` : ""}</div>
       <div class="t2">${pillCasa(a)}<span class="sotto2">${esc(sotto)}${piuUtenti() && a.aggiuntoDa ? " · da " + esc(a.aggiuntoDa) : ""}</span></div></div>
-    <div class="r"><b>${esc(euro(a.importo) || "—")}</b>${bollinoScadenza(a, s)}${a.daCaricare ? `<br><span class="pill up">⏳ da caricare</span>` : ""}</div></div>`;
+    <div class="r"><b>${a.previsto && euro(a.importo) ? "≈ " : ""}${esc(euro(a.importo) || "—")}</b>${bollinoScadenza(a, s)}${a.previsto ? `<br><span class="pill">🔮 prevista</span>` : ""}${a.daCaricare ? `<br><span class="pill up">⏳ da caricare</span>` : ""}</div></div>`;
 }
 /* Bollino a destra: sempre con la data, e sotto quanto manca */
 function bollinoScadenza(a, s){
@@ -2242,9 +2300,10 @@ async function renderDettaglio(id){
   $("#view").innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
-        <div><div class="imp">${esc(euro(a.importo) || "—")}</div><div class="muted">${esc([a.ente, a.tipo].filter(Boolean).join(" · "))}</div></div>
+        <div><div class="imp">${a.previsto && euro(a.importo) ? "≈ " : ""}${esc(euro(a.importo) || "—")}</div><div class="muted">${esc([a.ente, a.tipo].filter(Boolean).join(" · "))}</div></div>
         <span class="pill ${s.cls}" style="font-size:12.5px">${esc(s.label)}</span></div>
       ${a.daCaricare ? `<p><span class="pill up">⏳ da caricare nell'archivio</span></p>` : ""}
+      ${a.previsto ? `<div class="g-nota" style="margin:8px 0 0">🔮 <b>Scadenza prevista</b>, creata dall'app dopo il pagamento precedente. L'importo è quello dell'ultima volta: quando arriva il documento vero, acquisiscilo e questa prevista viene tolta.</div>` : ""}
       ${a.datiAuto ? `<p class="muted" style="margin:8px 0 0">🤖 Dati letti in automatico: controllali, poi Modifica → Salva per confermarli.</p>` : ""}
       <div style="margin-top:8px">
       ${a.casa ? kv("Casa", esc((casaInfo(a.casa).icona || "🏠") + " " + a.casa)) : ""}
@@ -2363,12 +2422,58 @@ function scegliPagamento(data, modo, ente, importo){
 async function dialogoPagata(a){
   const r = await scegliPagamento("", "", a.ente, a.importo);
   if(!r) return false;
-  await cambiaStato(a, {stato:"pag", pagataIl:r.data, pagataCon:r.modo});
+  await cambiaStato(a, Object.assign({stato:"pag", pagataIl:r.data, pagataCon:r.modo}, a.previsto ? {previsto:""} : {}));
   toast("✅ " + (a.ente || "Bolletta") + (a.casa ? " · " + a.casa : "") + ": segnata come pagata, niente più avvisi.");
   const f = await scegliRicevuta(a.ente, a.importo);
   if(f) await salvaRicevuta(a, f);
+  await avvisaPrevista(a);
   setView(current, currentArg, true);
   return true;
+}
+/* ---------- Veicoli: scadenza successiva prevista (bollo +1 anno, assicurazione alla fine della polizza, revisione +2 anni) ---------- */
+function aggiungiMesi(iso, m){
+  const [y, mo, d] = iso.split("-").map(Number), t = new Date(Date.UTC(y, mo - 1 + m, 1)), Y = t.getUTCFullYear(), M = t.getUTCMonth() + 1;
+  const fine = d === ultimoGiorno(y, mo) ? ultimoGiorno(Y, M) : Math.min(d, ultimoGiorno(Y, M));   // fine mese resta fine mese
+  return `${Y}-${String(M).padStart(2, "0")}-${String(fine).padStart(2, "0")}`;
+}
+async function creaPrevista(a){
+  if(!isVeicolo(a.casa) || !tipoVeicolo(a.tipo) || a.stato !== "pag") return null;
+  const t = TIPI_VEICOLO.find(x => x.k === normTipo(a.tipo));
+  let prossima = "";
+  if(t.k === "Assicurazione" && a.periodoA && a.periodoA > todayISO()) prossima = a.periodoA;
+  else{
+    const base = a.scadenza || a.pagataIl; if(!base) return null;
+    let mesi = t.mesi;
+    if(t.k === "Assicurazione" && a.periodoDa && a.periodoA){ const g = giorniTra(a.periodoDa, a.periodoA); if(g > 150 && g < 220) mesi = 6; }
+    prossima = aggiungiMesi(base, mesi);
+  }
+  if(prossima <= todayISO()) return null;
+  const tutte = await allBollette();
+  if(tutte.some(b => b.id !== a.id && b.casa === a.casa && normTipo(b.tipo) === t.k && b.scadenza && giorniTra(b.scadenza, prossima) <= 45)) return null;
+  const n = newDraft(); delete n.pendingFiles;
+  Object.assign(n, {casa:a.casa, ente:a.ente, tipo:t.k, importo:Number(a.importo) > 0 ? a.importo : "", scadenza:prossima, stato:"da", previsto:true, codiceCliente:a.codiceCliente || "",
+    note:`Prevista dall'app dopo il pagamento del ${fmtDate(a.pagataIl || a.scadenza)}. L'importo è quello dell'ultima volta: controllalo quando arriva il documento.`, files:[], pendingFiles:[]});
+  const me = io(); if(me){ n.aggiuntoDa = me.nome; n.aggiuntoDaId = me.id; n.aggiuntoIl = new Date().toISOString(); }
+  let c = folderFor(n); const base = c; let k = 2;
+  while(tutte.some(x => x.cartella.toLowerCase() === c.toLowerCase())) c = `${base} (${k++})`;
+  n.cartella = n.id = c; n.daCaricare = true;
+  try{ if(!archivioPronto()) throw new Error("archivio"); await writeToNas(n); }catch(e){ n.daCaricare = true; }
+  await putBolletta(n); syncReminders();
+  return n;
+}
+async function avvisaPrevista(a){
+  const n = await creaPrevista(a); if(!n) return;
+  const cosa = normTipo(n.tipo) === "Bollo" ? "bollo" : normTipo(n.tipo) === "Assicurazione" ? "assicurazione" : "revisione";
+  await conferma(`🔮 ${n.casa}: prossim${cosa === "bollo" ? "o" : "a"} ${cosa} previst${cosa === "bollo" ? "o" : "a"} per il ${fmtDate(n.scadenza)}${n.importo ? " (circa " + euro(n.importo) + ", come questa volta)" : ""}.\n\nL'avviso arriva ${GIORNI_PRIMA_VEICOLI} giorni prima. La trovi in Scadenze; se la data è diversa, aprila e correggila.`, "Ok");
+}
+/* Quando arriva il documento vero, la scadenza prevista dello stesso veicolo e tipo si toglie (con conferma) */
+async function togliPreviste(a){
+  const l = (await allBollette()).filter(b => b.previsto && b.id !== a.id && b.casa === a.casa && normTipo(b.tipo) === normTipo(a.tipo) && !(b.files || []).length);
+  for(const b of l){
+    if(!(await conferma(`${a.casa}: c'era ${normTipo(b.tipo) === "Bollo" ? "il bollo previsto" : "la scadenza prevista"} del ${fmtDate(b.scadenza)}. Ora c'è il documento vero: tolgo quella prevista?`, "Togli la prevista"))) continue;
+    try{ if(!b.daCaricare) await call("nasDeleteFolder", b.cartella); await delBolletta(b.id); if(A && A.annullaNotifica) A.annullaNotifica(b.id); }catch(e){ toast("Non riesco a togliere la prevista: " + e.message, true); }
+  }
+  syncReminders();
 }
 /* Ricevuta del pagamento: PDF o foto, salvata nella cartella della bolletta come ricevuta_AAAA-MM-GG.pdf/.jpg */
 const haRicevuta = a => ricevute(a).length > 0 || (a.pendingFiles || []).some(f => isRicevuta(f.name));
@@ -2508,6 +2613,7 @@ function renderImpRicevute(){
       const b = await getBolletta(x.scelta); if(!b) continue;
       if(b.stato !== "pag") await cambiaStato(b, {stato:"pag", pagataIl:x.date[0] || todayISO(), pagataCon:b.pagataCon || ""});
       const ok = await salvaRicevuta(b, x.f, true);
+      if(b.stato === "pag") await creaPrevista(b);
       (ok ? fatte : sulTel).push((b.ente || "bolletta") + (b.casa ? " (" + b.casa + ")" : ""));
     }
     impRic = impRic.filter(x => !x.scelta);
@@ -2524,19 +2630,22 @@ function rigaPagabile(a){
   return entryHTML(a).replace(/<\/div>\s*$/, `${puoModificare(a) ? `<button class="btn small pagbtn" data-pay="${esc(a.id)}">💶 L'ho pagata: segnala</button>` : ""}</div>`).replace('class="entry', 'style="flex-wrap:wrap" class="entry');
 }
 async function renderScadenze(){
-  const list = (await allBollette()).filter(nellaCasa), dp = list.filter(daPagare).sort((x, y) => (x.scadenza || "9999").localeCompare(y.scadenza || "9999"));
-  const sca = dp.filter(b => b.scadenza && daysLeft(b.scadenza) < 0), pre = dp.filter(b => b.scadenza && daysLeft(b.scadenza) >= 0 && daysLeft(b.scadenza) <= 7);
-  const poi = dp.filter(b => !b.scadenza || daysLeft(b.scadenza) > 7);
+  const list = (await allBollette()).filter(nellaCasa); let dp = list.filter(daPagare).sort((x, y) => (x.scadenza || "9999").localeCompare(y.scadenza || "9999"));
+  const lontana = b => b.previsto && b.scadenza && daysLeft(b.scadenza) > sogliaGiorni(b);
+  const prev = dp.filter(lontana); dp = dp.filter(b => !lontana(b));
+  const sca = dp.filter(b => b.scadenza && daysLeft(b.scadenza) < 0), pre = dp.filter(b => b.scadenza && daysLeft(b.scadenza) >= 0 && daysLeft(b.scadenza) <= sogliaGiorni(b));
+  const poi = dp.filter(b => !b.scadenza || daysLeft(b.scadenza) > sogliaGiorni(b));
   const dom = list.filter(b => b.stato === "dom" && b.scadenza && daysLeft(b.scadenza) >= -3 && daysLeft(b.scadenza) <= 40).sort((x, y) => x.scadenza.localeCompare(y.scadenza));
   const tot = dp.reduce((t, b) => t + (Number(b.importo) || 0), 0);
   const sec = (t, arr) => arr.length ? `<div class="sec">${t}</div>` + arr.map(rigaPagabile).join("") : "";
   $("#view").innerHTML = `
     ${chipsCase()}
-    <div class="stats"><div class="stat bad"><b>${sca.length}</b>Scadute</div><div class="stat warn"><b>${pre.length}</b>Entro 7 giorni</div><div class="stat ok"><b style="font-size:18px">${esc(euroBreve(tot) || "0€")}</b>Da pagare</div></div>
-    ${sec("⚠️ Scadute, non ancora pagate", sca)}${sec("Entro 7 giorni", pre)}${sec("Più avanti", poi)}
+    <div class="stats"><div class="stat bad"><b>${sca.length}</b>Scadute</div><div class="stat warn"><b>${pre.length}</b>${veicoli().length ? "In arrivo" : "Entro 7 giorni"}</div><div class="stat ok"><b style="font-size:18px">${esc(euroBreve(tot) || "0€")}</b>Da pagare</div></div>
+    ${sec("⚠️ Scadute, non ancora pagate", sca)}${sec(veicoli().length ? "In arrivo (bollette entro 7 giorni, veicoli entro 30)" : "Entro 7 giorni", pre)}${sec("Più avanti", poi)}
+    ${prev.length ? `<div class="sec">🚗 Previste più avanti (create da sole dopo l'ultimo pagamento)</div>` + prev.map(entryHTML).join("") : ""}
     ${dom.length ? `<div class="sec">🏦 Domiciliate (si pagano da sole)</div>` + dom.map(entryHTML).join("") : ""}
     ${!dp.length ? `<div class="card" style="text-align:center;margin-top:12px">🎉 Nessuna bolletta da pagare</div>` : ""}
-    <p class="muted" style="margin:14px 4px">🔔 Il telefono ti avvisa ${settings().giorniPrima} giorni prima${settings().giornoStesso ? " e il giorno della scadenza" : ""}, la mattina verso le 9. Si cambia in Impostazioni → Avvisi.</p>`;
+    <p class="muted" style="margin:14px 4px">🔔 Il telefono ti avvisa ${settings().giorniPrima} giorni prima${settings().giornoStesso ? " e il giorno della scadenza" : ""}, la mattina verso le 9. Si cambia in Impostazioni → Avvisi.${veicoli().length ? ` Per bollo, assicurazione e revisione l'avviso arriva ${GIORNI_PRIMA_VEICOLI} giorni prima.` : ""}</p>`;
   bindEntries(); bindChipsCase(renderScadenze);
   document.querySelectorAll("[data-pay]").forEach(b => b.onclick = async e => { e.stopPropagation(); const a = await getBolletta(b.dataset.pay); if(a) dialogoPagata(a); });
 }
@@ -2544,8 +2653,9 @@ function syncReminders(){
   if(!A || !A.setReminders) return;
   const s = settings();
   allBollette().then(list => {
-    const r = list.filter(b => (b.stato === "da" || b.stato === "dom" || !b.stato) && b.scadenza && daysLeft(b.scadenza) >= -60 && daysLeft(b.scadenza) <= 60)
-      .map(b => ({id:b.id, ente:b.ente || "Bolletta", tipo:piuCase() && b.casa ? b.casa : normTipo(b.tipo), importo:euro(b.importo) || "", scadenza:b.scadenza, stato:b.stato === "dom" ? "dom" : "da"}));
+    const r = list.filter(b => (b.stato === "da" || b.stato === "dom" || !b.stato) && b.scadenza && daysLeft(b.scadenza) >= -60 && daysLeft(b.scadenza) <= 60 + (isVeicolo(b.casa) ? GIORNI_PRIMA_VEICOLI : 0))
+      .map(b => ({id:b.id, ente:b.ente || "Bolletta", tipo:isVeicolo(b.casa) ? normTipo(b.tipo) + " · " + b.casa : piuCase() && b.casa ? b.casa : normTipo(b.tipo), importo:(b.previsto ? "circa " : "") + (euro(b.importo) || ""), scadenza:b.scadenza, stato:b.stato === "dom" ? "dom" : "da",
+        giorniPrima:isVeicolo(b.casa) || tipoVeicolo(b.tipo) ? GIORNI_PRIMA_VEICOLI : Number(s.giorniPrima) || 5}));
     A.setReminders(JSON.stringify(r), JSON.stringify({giorniPrima:Number(s.giorniPrima) || 5, giornoStesso:s.giornoStesso !== false, scaduteOgniGiorno:s.scaduteOgniGiorno !== false, domiciliate:s.domiciliate === "no" ? "no" : "info"}));
   });
 }
@@ -2555,7 +2665,7 @@ function syncReminders(){
    ========================================================= */
 let grafTipo = "", grafAnno = null;
 async function renderGrafici(){
-  const list = (await allBollette()).filter(b => Number(b.importo) !== 0 && !isNaN(Number(b.importo)) && b.importo !== "" && dataRif(b) && nellaCasa(b)).map(b => Object.assign({}, b, {tipo:normTipo(b.tipo)}));
+  const list = (await allBollette()).filter(b => Number(b.importo) !== 0 && !isNaN(Number(b.importo)) && b.importo !== "" && dataRif(b) && !b.previsto && (filtroCasa ? nellaCasa(b) : !isVeicolo(b.casa))).map(b => Object.assign({}, b, {tipo:normTipo(b.tipo)}));
   const anni = [...new Set(list.map(b => dataRif(b).slice(0, 4)))].sort().reverse();
   const annoOra = String(new Date().getFullYear());
   if(grafAnno === null || (grafAnno !== "" && !anni.includes(grafAnno))) grafAnno = anni.includes(annoOra) ? annoOra : (anni[0] || annoOra);
@@ -3075,6 +3185,7 @@ function renderImpostazioni(){
     ${!me && !archivioPronto() ? `<div class="banner info"><div>📨 Qualcuno di casa ti ha mandato un invito?</div><button class="btn small" onclick="setView('invito')">Ho un invito</button></div>` : ""}
     ${rigaMenu("guida", "📖", "#fdf0dc", "Guida all'uso", "Come usare l'app, passo per passo, con le immagini")}
     ${rigaMenu("impCase", "🏠", "#e0f2fe", "Le mie case", caseCasa().length ? esc(caseCasa().map(c => c.nome).join(", ")) : "Nessuna casa: aggiungi la prima")}
+    ${rigaMenu("impVeicoli", "🚗", "#fef3c7", "I miei veicoli", veicoli().length ? esc(veicoli().map(c => c.nome).join(", ")) : "Auto, camper, scooter: bollo, assicurazione, revisione")}
     ${rigaMenu("impTipi", "🏷️", "#fef3c7", "Tipi di bolletta", esc(tipi().filter(t => t.k !== "Altro").map(t => t.k).join(", ")))}
     ${gest ? rigaMenu("impDest", "📁", "#e6eef8", "Dove salvare le bollette", esc(descrDestinazione())) : ""}
     ${rigaMenu("impCartelle", "🗂️", "#fff7ed", "Cartelle dell'archivio", esc(ORDINI[ordineCartelle()].t))}
@@ -3233,7 +3344,7 @@ async function renderImpCartelle(){
 
 /* ---------- Le mie case ---------- */
 async function renderImpCase(){
-  const l = caseCasa(), tutte = await allBollette(), gest = puo("gestire") || !io();
+  const l = soloCase(), tutte = await allBollette(), gest = puo("gestire") || !io();
   const senza = tutte.filter(b => !b.casa);
   $("#view").innerHTML = `
     <div class="card"><h2>🏠 Le mie case</h2>
@@ -3290,6 +3401,53 @@ async function renderImpCasa(nome){
   if($("#hcDel")) $("#hcDel").onclick = async () => {
     if(!(await conferma(`Togliere la casa "${c.nome}"?`, "Togli", true))) return;
     try{ await scriviCase(caseCasa().filter(x => x.nome !== c.nome)); toast("Casa tolta."); setView("impCase", undefined, true); }catch(e){ esito($("#hcOut"), false, e.message); }
+  };
+}
+/* ---------- I miei veicoli: stanno in case.json insieme alle case, con veicolo = auto | camper | scooter ---------- */
+async function renderImpVeicoli(){
+  const l = veicoli(), tutte = await allBollette(), gest = puo("gestire") || !io();
+  $("#view").innerHTML = `<div class="card"><h2>🚗 I miei veicoli</h2>
+      <p class="muted">Per ogni veicolo archivi <b>🚘 bollo</b>, <b>🛡️ assicurazione</b> e <b>🔧 revisione</b>, con le ricevute. Sul NAS stanno nella cartella <b>Veicoli</b>. L'avviso arriva <b>${GIORNI_PRIMA_VEICOLI} giorni prima</b> della scadenza.</p>
+      ${l.map(c => { const n = tutte.filter(b => b.casa === c.nome && !b.previsto).length; return `<div class="entry" data-ev="${esc(c.nome)}" style="margin:8px 0 0"><div class="ico" style="background:#fef3c7">${esc(c.icona || "🚗")}</div><div class="txt"><div class="t1">${esc(c.nome)}</div><div class="t2">${esc((TIPI_VEICOLI[c.veicolo] || {}).t || "Veicolo")} · targa ${esc(c.targa || "—")} · ${n} ${n === 1 ? "documento" : "documenti"}</div></div><div class="r">›</div></div>`; }).join("") || `<p class="muted">Nessun veicolo ancora.</p>`}
+      ${gest ? `<div class="btns"><button class="btn primary" id="vAdd">➕ Aggiungi un veicolo</button></div>` : ""}
+    </div>`;
+  document.querySelectorAll("[data-ev]").forEach(e => e.onclick = () => setView("impVeicolo", e.dataset.ev));
+  if($("#vAdd")) $("#vAdd").onclick = () => setView("impVeicolo", "");
+}
+async function renderImpVeicolo(nome){
+  const c = veicoli().find(x => x.nome === nome) || {nome:"", veicolo:"auto", targa:"", modello:""}, nuovo = !c.nome;
+  const n = c.nome ? (await allBollette()).filter(b => b.casa === c.nome).length : 0;
+  let tipoV = c.veicolo || "auto";
+  $("#hTitle").textContent = nuovo ? "Nuovo veicolo" : c.nome;
+  $("#view").innerHTML = `<div class="card"><h2>${nuovo ? "➕ Nuovo veicolo" : esc(c.icona || "🚗") + " " + esc(c.nome)}</h2>
+    <label>Che veicolo è?</label><div class="seg" id="vTipo">${Object.entries(TIPI_VEICOLI).map(([k, v]) => `<button data-k="${k}"${k === tipoV ? ' class="on"' : ""}>${v.ic} ${v.t}</button>`).join("")}</div>
+    <label>Nome (es. Panda, Camper Ducato, Scooter Beverly)</label><input id="vNome" value="${esc(c.modello || "")}" placeholder="es. Panda" autocomplete="off"${n ? " disabled" : ""}>
+    <label>Targa</label><input id="vTarga" value="${esc(c.targa || "")}" placeholder="es. AB123CD" autocapitalize="characters" autocomplete="off"${n ? " disabled" : ""}>
+    ${n ? `<p class="muted">Nome e targa non si possono cambiare perché il veicolo ha già ${n} documenti nella sua cartella.</p>` : `<p class="muted">La cartella sul NAS sarà <b>Veicoli / <span id="vAnte">${esc(c.nome || "Panda AB123CD")}</span></b>.</p>`}
+    <div class="btns"><button class="btn primary" id="vSalva">💾 Salva</button></div>
+    ${!nuovo && !n ? `<div class="btns"><button class="btn danger" id="vDel">🗑️ Togli questo veicolo</button></div>` : ""}
+    <div id="vOut"></div></div>`;
+  const nomeDa = () => safeName(($("#vNome").value.trim() + " " + $("#vTarga").value.replace(/\s/g, "").toUpperCase()).trim());
+  const ante = () => { if($("#vAnte")) $("#vAnte").textContent = nomeDa() || "Panda AB123CD"; };
+  $("#vNome").oninput = ante; $("#vTarga").oninput = ante;
+  document.querySelectorAll("#vTipo button").forEach(b => b.onclick = () => { tipoV = b.dataset.k; document.querySelectorAll("#vTipo button").forEach(x => x.classList.toggle("on", x === b)); });
+  $("#vSalva").onclick = async () => {
+    const o = $("#vOut"), modello = $("#vNome").value.trim(), targa = $("#vTarga").value.replace(/\s/g, "").toUpperCase();
+    if(!modello){ esito(o, false, "Scrivi il nome del veicolo (es. Panda)."); return; }
+    if(!/^[A-Z0-9]{5,8}$/.test(targa)){ esito(o, false, "Scrivi la targa, solo lettere e numeri (es. AB123CD)."); return; }
+    if(!archivioPronto()){ esito(o, false, "Serve l'archivio raggiungibile per salvare il veicolo."); return; }
+    const nomeN = n ? c.nome : nomeDa(), dati = {nome:nomeN, veicolo:tipoV, targa:n ? c.targa : targa, modello:n ? c.modello : modello, icona:TIPI_VEICOLI[tipoV].ic};
+    esito(o, null, "Salvo…");
+    try{
+      if(caseCasa().some(x => x.nome.toLowerCase() === nomeN.toLowerCase() && x.nome !== c.nome)) throw new Error("C'è già una casa o un veicolo con questo nome.");
+      if(veicoli().some(x => x.nome !== c.nome && String(x.targa || "").toUpperCase() === dati.targa)) throw new Error("C'è già un veicolo con questa targa.");
+      await scriviCase(nuovo ? caseCasa().concat([Object.assign({id:nuovoId()}, dati)]) : caseCasa().map(x => x.nome === c.nome ? Object.assign({}, x, dati) : x));
+      toast(`${dati.icona} ${nomeN} salvato.`); setView("impVeicoli", undefined, true);
+    }catch(e){ esito(o, false, e.message); }
+  };
+  if($("#vDel")) $("#vDel").onclick = async () => {
+    if(!(await conferma(`Togliere il veicolo "${c.nome}"?`, "Togli", true))) return;
+    try{ await scriviCase(caseCasa().filter(x => x.nome !== c.nome)); toast("Veicolo tolto."); setView("impVeicoli", undefined, true); }catch(e){ esito($("#vOut"), false, e.message); }
   };
 }
 /* ---------- Tipi di bolletta (quelli di base + quelli aggiunti) ---------- */
@@ -3534,6 +3692,14 @@ function renderGuida(){
       `<div class="g-card" style="max-width:320px"><b>Bolletta da pagare: Italgas (Gas)</b><small>64,20 € · scade lunedì 24/11 (tra 3 giorni)</small><div class="g-row"><span class="g-btn g-tocca">SEGNA PAGATA</span><span class="g-btn">APRI</span></div></div>`)}
     ${passo(5, "I giorni dell'avviso si cambiano in <b>Impostazioni → Avvisi di scadenza</b>.")}
     ${nota("Le bollette <b>domiciliate</b> si pagano da sole: l'app non chiede di segnarle come pagate e manda solo un avviso il giorno prima dell'addebito (si può spegnere).")}`),
+
+  cap("veicoli", "🚗", "Veicoli: bollo, assicurazione, revisione", `
+    ${passo(1, "<b>Impostazioni → 🚗 I miei veicoli → ➕ Aggiungi un veicolo</b>: scegli 🚗 Auto, 🚐 Camper o 🛵 Scooter, scrivi il nome (es. Panda) e la targa.")}
+    ${passo(2, "<b>Acquisisci</b>: sotto le case ci sono i veicoli. Fotografa la ricevuta del bollo, la polizza o il foglio della revisione: se c'è la targa, l'app sceglie da sola il veicolo. Il tipo è <b>🚘 Bollo</b>, <b>🛡️ Assicurazione</b> o <b>🔧 Revisione</b>.")}
+    ${passo(3, "Se è già pagato tocca <b>Già pagata</b>: l'app chiede la ricevuta (o lo scontrino) e la mette nella stessa cartella.")}
+    ${passo(4, "Dopo il pagamento l'app crea da sola la <b>🔮 scadenza prevista</b>: il bollo dopo 1 anno, l'assicurazione alla fine della polizza, la revisione dopo 2 anni. L'importo è quello dell'ultima volta (con ≈).")}
+    ${nota("Per i veicoli l'avviso arriva <b>" + GIORNI_PRIMA_VEICOLI + " giorni prima</b>. Quando acquisisci il documento vero, l'app ti chiede di togliere quella prevista.")}
+    ${nota("Sul NAS i veicoli stanno nella cartella <b>Veicoli</b>, per esempio <i>Veicoli / Panda AB123CD / ACI - Bollo / 2027</i>. La loro spesa è separata da quella delle case (Home e Grafici).")}`),
 
   cap("grafici", "📊", "Grafici delle spese e dei consumi", `
     ${passo(1, "In <b>Grafici</b> scegli in alto il tipo (Tutte, 💡 Luce, 🔥 Gas…) e l'anno.")}
