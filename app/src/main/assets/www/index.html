@@ -1556,8 +1556,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.66";
+const VERSIONE = "v1.67";
 const CRONOLOGIA = [
+  {v:"v1.67", d:"29/12/2026", n:["Quando tocchi un PDF o una foto compare «Apro…» finché non si apre: non serve toccare di nuovo. Il riquadro della cassaforte non resta più vuoto."]},
   {v:"v1.66", d:"29/12/2026", n:["Scadenze: «Più avanti» è un solo elenco in ordine di scadenza, diviso per mese, con dentro anche le previste 🔮."]},
   {v:"v1.65", d:"29/12/2026", n:["Veicoli: sulle assicurazioni pagate si vede anche «valida fino al …» (fine della polizza)."]},
   {v:"v1.64", d:"29/12/2026", n:["Documenti: nuovo tipo 🟨 Postepay (nella cassaforte: PIN, CVV, numero della carta, codice PosteID)."]},
@@ -1977,15 +1978,26 @@ function drawThumbs(){
   // documenti già nell'archivio: si vedono senza uscire dalla modifica
   t.querySelectorAll(".thumb[data-o]").forEach(x => x.onclick = async () => {
     const f = documenti(draft)[+x.dataset.o]; if(!f) return;
-    x.style.opacity = .5;
-    try{
-      if(isImg(f.name)) vediDocumento({name:f.name, mime:mimeOf(f.name), data:await call("nasRead", draft.cartella + "/" + f.name)});
-      else await call("nasOpen", draft.cartella + "/" + f.name);
-    }catch(e){ toast(e.message, true); }
-    x.style.opacity = 1;
+    await apriDaArchivio(draft.cartella, f.name);
   });
 }
 /* Foto a tutto schermo dentro l'app: tocca la foto per ingrandire, scorri per muoverti, «Chiudi» per tornare */
+/* finestra "Apro…": si vede subito che il file sta arrivando, e i tocchi in più non fanno partire altre aperture */
+let staAprendo = false;
+async function conAttesa(nome, fn){
+  if(staAprendo) return;
+  staAprendo = true;
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = `<div class="box" style="text-align:center"><div style="font-size:17px;font-weight:600;margin:4px 0 10px"><span class="spinner"></span>Apro ${esc(nome || "il file")}…</div>
+    <div class="muted" style="font-size:14px;line-height:1.5">Lo prendo dall'archivio: può volerci qualche secondo.<br>Si apre da solo, non serve toccare di nuovo.</div></div>`;
+  document.body.appendChild(m);
+  try{ await fn(); }catch(e){ toast("Non riesco ad aprire " + (nome || "il file") + ": " + (e.message || e), true); }
+  finally{ m.remove(); staAprendo = false; }
+}
+const apriDaArchivio = (cartella, nome) => conAttesa(nome, async () => {
+  if(isImg(nome)) vediDocumento({name:nome, mime:mimeOf(nome), data:await call("nasRead", cartella + "/" + nome)});
+  else await call("nasOpen", cartella + "/" + nome);
+});
 function vediDocumento(f){
   if(!f) return;
   if(!f.mime.startsWith("image/")){ if(A) A.openFile(f.name, f.mime, f.data); return; }
@@ -2448,7 +2460,7 @@ async function renderDettaglio(id){
   const apri = async (t, f) => {
     if(f.local){ vediDocumento(f); return; }
     t.style.opacity = .5;
-    try{ if(isImg(f.name)) vediDocumento({name:f.name, mime:mimeOf(f.name), data:await call("nasRead", a.cartella + "/" + f.name)}); else await call("nasOpen", a.cartella + "/" + f.name); }catch(e){ toast(e.message, true); }
+    try{ await apriDaArchivio(a.cartella, f.name); }catch(e){ toast(e.message, true); }
     t.style.opacity = 1;
   };
   $("#dThumbs").querySelectorAll(".thumb").forEach(t => t.onclick = () => apri(t, files[+t.dataset.i]));
@@ -3753,7 +3765,7 @@ let cassaChiave = null, cassaTimer = 0;
 const u8da64 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
 function b64da8(buf){ const a = new Uint8Array(buf); let t = ""; for(let i = 0; i < a.length; i += 0x8000) t += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(t); }
 async function leggiCassa(){
-  try{ return JSON.parse(b64dec(await call("nasRead", CASSA_FILE))); }
+  try{ return JSON.parse(b64dec(await Promise.race([call("nasRead", CASSA_FILE), new Promise((ok, no) => setTimeout(() => no(new Error("L'archivio non risponde: riprova tra poco.")), 15000))]))); }
   catch(e){ if(/non trovat|not found|no such|STATUS_OBJECT_NAME_NOT_FOUND|does not exist|0xc0000034/i.test(e.message || "")) return null; throw e; }
 }
 async function chiaveCassa(pw, sale, iter){
@@ -3789,13 +3801,15 @@ function riquadroSegreti(a){
   let modo = "chiuso", righe = [], allegati = [], nuoviAll = [], tolti = [];
   const vedi = new Set();
   const carica = async () => { const pl = a.segreti ? payloadSegreti(await decifra(cassaChiave, a.segreti)) : {r:[], f:[]}; righe = pl.r; allegati = pl.f; nuoviAll = []; tolti = []; };
-  const apriAll = async (x, el) => { if(el) el.style.opacity = .5; try{ vediDocumento(await leggiAllegatoSegreto(a, x)); }catch(e){ toast("Non riesco ad aprire " + x.nome + ": " + e.message, true); } if(el) el.style.opacity = 1; };
+  const apriAll = (x) => conAttesa(x.nome, async () => vediDocumento(await leggiAllegatoSegreto(a, x)));
   const listaAll = (mod) => allegati.length || nuoviAll.length ? `<label>📎 Documenti segreti (PDF e foto)</label><div class="thumbs">${allegati.map((x, i) => `<div class="thumb" data-all="${i}">${/^image/.test(x.mime) ? "🖼️" : "📄"}<br>${esc(x.nome.slice(0, 22))}${mod ? `<button class="x" data-tall="${i}">✕</button>` : ""}</div>`).join("")}${nuoviAll.map((x, i) => `<div class="thumb">${/^image/.test(x.mime) ? `<img src="${dataUrl(x)}">` : "📄<br>" + esc(x.name.slice(0, 22))}<button class="x" data-tnuo="${i}">✕</button></div>`).join("")}</div>` : "";
   const disegna = async () => {
     const tit = `<h2>🔐 Codici segreti</h2>`;
     if(!cassaChiave) modo = "chiuso";
     if(modo === "chiuso"){
-      let c = null; try{ c = await leggiCassa(); }catch(e){}
+      box.innerHTML = tit + `<div class="status"><span class="spinner"></span>Controllo la cassaforte…</div>`;
+      let c = null, err = ""; try{ c = await leggiCassa(); }catch(e){ err = e.message; }
+      if(err){ box.innerHTML = tit + `<div class="koline">❌ ${esc(err)}</div><div class="btns"><button class="btn" id="segRiprova">🔄 Riprova</button></div>`; $("#segRiprova").onclick = disegna; return; }
       if(!c){ box.innerHTML = tit + `<p class="muted">Qui puoi salvare PIN, PUK, password e altri codici, protetti da una password di famiglia.</p><p>Prima scegli la password in <b>⚙️ Impostazioni → 🔐 Cassaforte</b>.</p><div class="btns"><button class="btn" id="segImp">🔐 Imposta la cassaforte</button></div>`; $("#segImp").onclick = () => setView("impCassa"); return; }
       box.innerHTML = tit + `<p class="muted">${a.segreti ? "🔒 Ci sono codici salvati." : "Nessun codice salvato."} Per vederli${a.segreti ? "" : " o aggiungerli"} scrivi la password della cassaforte.</p>
         <input id="segPw" type="password" autocomplete="off" placeholder="Password della cassaforte"><div class="btns"><button class="btn primary" id="segApri">🔓 Apri</button></div><div id="segOut"></div>`;
@@ -3975,7 +3989,7 @@ async function renderDocScheda(id){
   $("#dsThumbs").querySelectorAll(".thumb").forEach(t => t.onclick = async () => {
     const f = files[+t.dataset.i]; if(f.local){ vediDocumento(f); return; }
     t.style.opacity = .5;
-    try{ if(isImg(f.name)) vediDocumento({name:f.name, mime:mimeOf(f.name), data:await call("nasRead", a.cartella + "/" + f.name)}); else await call("nasOpen", a.cartella + "/" + f.name); }catch(e){ toast(e.message, true); }
+    try{ await apriDaArchivio(a.cartella, f.name); }catch(e){ toast(e.message, true); }
     t.style.opacity = 1;
   });
   if($("#dsEdit")) $("#dsEdit").onclick = () => setView("docModifica", {id:a.id});
