@@ -553,6 +553,7 @@ function newDraft(){
 /* Stato di una bolletta: {cls, label, giorni, pagata} */
 function statoInfo(b){
   if(b.stato === "cred") return {cls:"pag", label:"A credito (rimborso)", pagata:true};
+  if(b.stato !== "pag" && futuraVenduto(b)) return {cls:"none", label:"🔑 Veicolo venduto: non più da pagare", giorni:null};
   if(b.stato === "pag") return {cls:"pag", label:"Pagata" + (b.pagataIl ? " il " + fmtDate(b.pagataIl) : ""), pagata:true};
   const g = b.scadenza ? daysLeft(b.scadenza) : null;
   if(b.stato === "dom") return {cls:"dom", label: g !== null && g < 0 ? "Domiciliata · addebitata" : "Domiciliata" + (g !== null ? (g === 0 ? " · addebito oggi" : ` · addebito tra ${g} gg`) : ""), giorni:g, pagata: g !== null && g < 0};
@@ -563,7 +564,9 @@ function statoInfo(b){
   if(b.previsto) return {cls:"fut", label:"Prevista per il " + fmtDate(b.scadenza), giorni:g};
   return {cls:"fut", label:"Da pagare entro il " + fmtDate(b.scadenza), giorni:g};
 }
-const daPagare = b => b.stato !== "pag" && b.stato !== "dom" && b.stato !== "cred";
+const daPagare = b => b.stato !== "pag" && b.stato !== "dom" && b.stato !== "cred" && !futuraVenduto(b);
+// veicolo venduto: niente scadenze future o previste (restano solo gli arretrati già scaduti)
+const futuraVenduto = b => !!b.casa && !!casaInfo(b.casa).venduto && (b.previsto || !b.scadenza || daysLeft(b.scadenza) >= 0);
 const urgente = b => daPagare(b) && b.scadenza && daysLeft(b.scadenza) <= sogliaGiorni(b);
 const nomeEnte = b => [b.ente || "Ente sconosciuto", b.tipo ? normTipo(b.tipo) : ""].filter(Boolean).join(" - ");
 /* Ordine delle cartelle dell'archivio: cfa = Casa/Fornitore/Anno (predefinito), caf = Casa/Anno/Fornitore, fa = Fornitore/Anno (senza casa) */
@@ -1516,8 +1519,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.52";
+const VERSIONE = "v1.53";
 const CRONOLOGIA = [
+  {v:"v1.53", d:"29/12/2026", n:["Veicoli venduti: nessuna scadenza futura (bollo, revisione, assicurazione) in Scadenze, nei conteggi e negli avvisi. Restano visibili solo gli arretrati già scaduti."]},
   {v:"v1.52", d:"29/12/2026", n:["Revisione prevista: entro la fine del mese, 2 anni dopo l'ultima (come dice il Ministero)."]},
   {v:"v1.51", d:"29/12/2026", n:["Veicoli riconosciuti anche dalla targa: se la cartella ha un nome diverso (es. «Auto GB840YZ» invece di «Jeep Renegade GB840YZ»), i documenti vanno al veicolo giusto e «Metti in ordine» li sposta nella sua cartella."]},
   {v:"v1.50", d:"29/12/2026", n:["Protezione: le cartelle dentro «Veicoli» non compaiono mai fra le bollette di casa e non vengono spostate da «Metti in ordine», anche se il veicolo non è ancora in I miei veicoli."]},
@@ -2308,6 +2312,7 @@ function bollinoScadenza(a, s){
   if(a.stato === "pag"){ riga1 = "✅ Pagata"; riga2 = a.pagataIl ? "il " + fmtDate(a.pagataIl) : ""; }
   else if(a.stato === "dom"){ riga1 = "🏦 Domiciliata"; riga2 = d ? "addebito " + d : ""; }
   else if(a.stato === "cred"){ riga1 = "💚 A credito"; riga2 = "rimborso"; }
+  else if(futuraVenduto(a)){ riga1 = "🔑 Venduto"; riga2 = "non più da pagare"; }
   else if(!d){ riga1 = "Da pagare"; riga2 = "scadenza mancante"; }
   else{
     const g = s.giorni;
@@ -2501,7 +2506,7 @@ async function creaPrevista(a){
 /* Veicoli domiciliati: passato il giorno dell'addebito, il bollo risulta pagato da solo e si crea quello successivo (domiciliato anche lui) */
 async function addebitiVeicoli(){
   if(!archivioPronto()) return;
-  const l = (await allBollette()).filter(b => b.stato === "dom" && isVeicolo(b.casa) && !b.daCaricare && b.scadenza && daysLeft(b.scadenza) < 0);
+  const l = (await allBollette()).filter(b => b.stato === "dom" && isVeicolo(b.casa) && !casaInfo(b.casa).venduto && !b.daCaricare && b.scadenza && daysLeft(b.scadenza) < 0);
   for(const b of l){
     try{
       await cambiaStato(b, {stato:"pag", pagataIl:b.scadenza, pagataCon:"Domiciliazione", previsto:"", note:((b.note ? b.note + "\n" : "") + "Segnata pagata in automatico dopo l'addebito sul conto (domiciliazione).").trim()});
@@ -2684,7 +2689,7 @@ async function renderScadenze(){
   const prev = dp.filter(lontana); dp = dp.filter(b => !lontana(b));
   const sca = dp.filter(b => b.scadenza && daysLeft(b.scadenza) < 0), pre = dp.filter(b => b.scadenza && daysLeft(b.scadenza) >= 0 && daysLeft(b.scadenza) <= sogliaGiorni(b));
   const poi = dp.filter(b => !b.scadenza || daysLeft(b.scadenza) > sogliaGiorni(b));
-  const dom = list.filter(b => b.stato === "dom" && b.scadenza && daysLeft(b.scadenza) >= -3 && daysLeft(b.scadenza) <= 40).sort((x, y) => x.scadenza.localeCompare(y.scadenza));
+  const dom = list.filter(b => b.stato === "dom" && !futuraVenduto(b) && b.scadenza && daysLeft(b.scadenza) >= -3 && daysLeft(b.scadenza) <= 40).sort((x, y) => x.scadenza.localeCompare(y.scadenza));
   const tot = dp.reduce((t, b) => t + (Number(b.importo) || 0), 0);
   const sec = (t, arr) => arr.length ? `<div class="sec">${t}</div>` + arr.map(rigaPagabile).join("") : "";
   $("#view").innerHTML = `
@@ -2702,7 +2707,7 @@ function syncReminders(){
   if(!A || !A.setReminders) return;
   const s = settings();
   allBollette().then(list => {
-    const r = list.filter(b => (b.stato === "da" || b.stato === "dom" || !b.stato) && b.scadenza && daysLeft(b.scadenza) >= -60 && daysLeft(b.scadenza) <= 60 + (isVeicolo(b.casa) ? GIORNI_PRIMA_VEICOLI : 0))
+    const r = list.filter(b => (b.stato === "da" || b.stato === "dom" || !b.stato) && !futuraVenduto(b) && b.scadenza && daysLeft(b.scadenza) >= -60 && daysLeft(b.scadenza) <= 60 + (isVeicolo(b.casa) ? GIORNI_PRIMA_VEICOLI : 0))
       .map(b => ({id:b.id, ente:b.ente || "Bolletta", tipo:isVeicolo(b.casa) ? normTipo(b.tipo) + " · " + b.casa : piuCase() && b.casa ? b.casa : normTipo(b.tipo), importo:(b.previsto ? "circa " : "") + (euro(b.importo) || ""), scadenza:b.scadenza, stato:b.stato === "dom" ? "dom" : "da",
         giorniPrima:isVeicolo(b.casa) || tipoVeicolo(b.tipo) ? GIORNI_PRIMA_VEICOLI : Number(s.giorniPrima) || 5}));
     A.setReminders(JSON.stringify(r), JSON.stringify({giorniPrima:Number(s.giorniPrima) || 5, giornoStesso:s.giornoStesso !== false, scaduteOgniGiorno:s.scaduteOgniGiorno !== false, domiciliate:s.domiciliate === "no" ? "no" : "info"}));
