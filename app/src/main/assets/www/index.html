@@ -1413,8 +1413,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.41";
+const VERSIONE = "v1.42";
 const CRONOLOGIA = [
+  {v:"v1.42", d:"29/12/2026", n:["Sul computer (programma 1.0.3): Impostazioni → Backup e catalogo → «📦 Esporta tutto» crea uno zip con tutto l'archivio (case, bollette, PDF, foto, ricevute); «📥 Importa tutto» lo riprende e aggiunge solo quello che manca, senza cancellare né sovrascrivere niente."]},
   {v:"v1.41", d:"29/12/2026", n:["Impostazioni → «🧾 Importa ricevute»: scegli tante ricevute insieme (PDF o foto), l'app legge importo e data e le abbina da sola alle bollette. Quelle incerte sono gialle e le scegli tu; poi «💾 Salva» e ogni ricevuta va nella cartella della sua bolletta."]},
   {v:"v1.40", d:"29/12/2026", n:["Ricevuta del pagamento: quando segni una bolletta come pagata puoi allegare il PDF o la foto della ricevuta. Viene salvata nella cartella della bolletta (ricevuta_data.pdf) e nella scheda la trovi sotto «🧾 Ricevuta del pagamento»; se non ce l'hai subito, la aggiungi dopo con «🧾 Aggiungi la ricevuta».", "Sul computer il messaggio «Nessuna lettura accesa» ora indica «💻 Lettura sul computer»."]},
   {v:"v1.39", d:"14/12/2026", n:["Acquisisci: l'app riconosce il modello F24 (IMU e TARI pagate con l'F24). Prende l'importo del «Saldo finale» e mette il tipo IMU; il fornitore è il Comune (la volta dopo lo ricorda per la stessa casa).", "Nell'F24 la data di scadenza non è scritta: per l'IMU l'app propone il 16 giugno (acconto) o il 16 dicembre (saldo) e ti chiede di controllarla."]},
@@ -3517,6 +3518,13 @@ function renderGuida(){
     ${passo(3, "Quando qualcuno aggiunge una bolletta, gli altri la vedono come <b>🆕 NUOVA</b>. Quando qualcuno la segna come pagata, smette di avvisare tutti.")}
     ${att("L'invito contiene l'accesso al NAS: mandalo solo alla persona giusta, mai in un gruppo.")}`),
 
+  cap("copia", "📦", "Copia di tutto l'archivio (dal computer)", `
+    ${passo(1, "Sul <b>computer</b> apri «Bollette di casa» → <b>Impostazioni</b> → <b>Backup e catalogo</b>. Serve il programma per PC <b>1.0.3</b> o più nuovo.")}
+    ${passo(2, "<b>📦 Esporta tutto</b>: scegli dove salvare (una <b>chiavetta</b> o un altro disco, non la cartella del NAS). Si crea un file zip con tutte le case, le bollette, i PDF, le foto e le ricevute.")}
+    ${passo(3, "<b>📥 Importa tutto</b>: scegli lo zip. L'app ti dice per ogni casa quante bollette, documenti e ricevute nuove aggiungerà, e quanti file ci sono già. Tocca <b>📥 Aggiungi</b>.")}
+    ${nota("Importa tutto <b>non cancella e non sovrascrive niente</b>: aggiunge solo i file che mancano. Si può rifare senza paura di doppioni.")}
+    ${att("Lo zip contiene anche gli utenti di casa e la chiave Google: tienilo al sicuro e non mandarlo ad altri.")}`),
+
   cap("aggiornamenti", "🔄", "Aggiornamenti dell'app", `
     ${passo(1, "Quando c'è una versione nuova compare <b>«È disponibile la vX»</b>: tocca <b>Aggiorna ora</b>. Non serve reinstallare niente.")}
     ${passo(2, "Per controllare subito: <b>Impostazioni → Informazioni e aggiornamenti → 🔄 Cerca aggiornamenti</b>.")}`),
@@ -3701,7 +3709,18 @@ async function salvaFile(nome, mime, testo){
   return "Download/" + nome;
 }
 function renderImpBackup(){
+  const pcPronto = SUL_PC && !!(A && A.esportaTutto);
   $("#view").innerHTML = `
+    <div class="card">
+      <h2>📦 Copia di tutto l'archivio</h2>
+      ${pcPronto ? `<p class="muted"><b>Esporta tutto</b> crea un unico file zip con tutte le case, le bollette, i PDF, le foto e le ricevute, con le stesse cartelle del NAS. Salvalo su una <b>chiavetta</b> o su un altro disco, non dentro l'archivio.</p>
+      <div class="btns"><button class="btn primary" id="bTutExp">📦 Esporta tutto</button></div><div id="bTutExpOut"></div>
+      <p class="muted" style="margin-top:14px"><b>Importa tutto</b> riprende uno zip creato con «Esporta tutto» e aggiunge all'archivio solo quello che manca. <b>Non cancella e non sovrascrive niente.</b> Prima di aggiungere ti dice cosa troverà.</p>
+      <div class="btns"><button class="btn" id="bTutImp">📥 Importa tutto</button></div><div id="bTutImpOut"></div>
+      <div class="g-nota att" style="margin-top:10px">⚠️ Lo zip contiene anche gli utenti di casa e la chiave Google: tienilo al sicuro e non mandarlo ad altri.</div>`
+      : SUL_PC ? `<p class="muted">Per «Esporta tutto» e «Importa tutto» serve il programma per PC aggiornato (1.0.3 o più nuovo): scarica di nuovo «Bollette di casa per PC» ed estrailo nella stessa cartella.</p>`
+      : `<p class="muted">«Esporta tutto» e «Importa tutto» si fanno dal <b>computer</b>: apri «Bollette di casa» sul PC → Impostazioni → Backup e catalogo. Sul telefono l'archivio è comunque al sicuro sul NAS.</p>`}
+    </div>
     <div class="card">
       <h2>⬆️ Esporta impostazioni</h2>
       <p class="muted">Crea un file con le impostazioni: archivio, dati del NAS, avvisi, lettura. Serve per passare l'app su un altro telefono senza rifare tutto.</p>
@@ -3731,6 +3750,30 @@ function renderImpBackup(){
     const dati = {app:"BolletteDiCasa", tipo:"impostazioni", versioneApp:VERSIONE, creato:new Date().toISOString(), conPassword:pass, impostazioni:imp, nas};
     try{ const dove = await salvaFile(`BolletteDiCasa_impostazioni_${todayISO()}.json`, "application/json", JSON.stringify(dati, null, 2)); esito(o, true, "Salvato in " + dove); }
     catch(e){ esito(o, false, e.message); }
+  };
+  const avanza = o => { window.onProgressoCopia = (cosa, n, t) => esito(o, null, t ? `${cosa}: ${n} di ${t} file…` : cosa + "…"); };
+  const occupa = si => ["#bTutExp", "#bTutImp"].forEach(id => { const b = $(id); if(b) b.disabled = si; });
+  if($("#bTutExp")) $("#bTutExp").onclick = async () => {
+    const o = $("#bTutExpOut"); avanza(o); occupa(true); esito(o, null, "Scegli dove salvare la copia…");
+    try{
+      const r = JSON.parse(await call("esportaTutto"));
+      esito(o, true, `Copia creata: ${r.file} · ${r.bollette} bollette, ${r.ricevute} ricevute, ${r.documenti} file in tutto, ${String(r.mb).replace(".", ",")} MB.`);
+    }catch(e){ esito(o, false, e.message); }
+    occupa(false); window.onProgressoCopia = null;
+  };
+  if($("#bTutImp")) $("#bTutImp").onclick = async () => {
+    const o = $("#bTutImpOut"); avanza(o); occupa(true); esito(o, null, "Scegli lo zip da importare…");
+    try{
+      const r = JSON.parse(await call("importaTuttoScegli"));
+      if(!r.nuovi){ esito(o, true, `Tutto quello che c'è nello zip è già nell'archivio (${r.gia} file): non c'è niente da aggiungere.`); occupa(false); return; }
+      const righe = (r.case || []).map(c => `🏠 ${c.casa}: ` + [c.bollette ? `${c.bollette} ${c.bollette === 1 ? "bolletta nuova" : "bollette nuove"}` : "", c.documenti ? `${c.documenti} ${c.documenti === 1 ? "documento" : "documenti"}` : "", c.ricevute ? `${c.ricevute} ${c.ricevute === 1 ? "ricevuta" : "ricevute"}` : ""].filter(Boolean).join(", "));
+      esito(o, null, "In attesa della conferma…");
+      if(!(await conferma(`Nello zip ci sono ${r.totale} file.\n\nDa aggiungere all'archivio:\n${righe.join("\n")}\n\nGià presenti, non vengono toccati: ${r.gia} file.\n\nNon viene cancellato né sovrascritto niente.`, "📥 Aggiungi"))){ esito(o, false, "Annullato: non ho aggiunto niente."); occupa(false); return; }
+      const a = JSON.parse(await call("importaTuttoApplica"));
+      esito(o, true, `Aggiunti ${a.copiati} file all'archivio; ${a.saltati} erano già presenti e non sono stati toccati.`);
+      refreshFromNas(true); leggiCase();
+    }catch(e){ esito(o, false, e.message); }
+    occupa(false); window.onProgressoCopia = null;
   };
   $("#bImp").onclick = () => $("#bImpFile").click();
   $("#bImpFile").onchange = async e => {
