@@ -549,7 +549,9 @@ const cartellaEnte = b => (b.casa ? b.casa + "/" : "") + nomeEnte(b);
 const annoBolletta = b => { const u = (b.cartella || "").split("/").filter(Boolean).pop() || "", m = u.match(/^(\d{4})[_\-.]\d{2}[_\-.]\d{2}/); return m ? m[1] : (dataRif(b) || "").slice(0, 4); };
 // dove dovrebbe stare secondo l'ordine scelto (stessa ultima cartella)
 const percorsoGiusto = b => { const u = (b.cartella || "").split("/").filter(Boolean).pop() || "", an = annoBolletta(b); return /^\d{4}$/.test(an) ? percorsoIn(ordineCartelle(), b.casa, safeName(nomeEnte(b)), an, u) : b.cartella; };
-const daSistemare = b => !b.daCaricare && !!b.cartella && percorsoGiusto(b) !== b.cartella;
+// quello che sta nella cartella Veicoli non si sposta mai come una bolletta di casa (anche se il veicolo non è ancora nell'elenco)
+const nelleCartelleVeicoli = b => /^Veicoli\//.test(b.cartella || "");
+const daSistemare = b => !b.daCaricare && !!b.cartella && !(nelleCartelleVeicoli(b) && !isVeicolo(b.casa)) && percorsoGiusto(b) !== b.cartella;
 const inCartellaAnno = b => !daSistemare(b);
 const descrPeriodo = b => b.periodoDa && b.periodoA ? `${fmtDate(b.periodoDa)} – ${fmtDate(b.periodoA)}` : b.periodoDa ? "dal " + fmtDate(b.periodoDa) : "";
 const MESI = ["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
@@ -1464,8 +1466,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.49";
+const VERSIONE = "v1.50";
 const CRONOLOGIA = [
+  {v:"v1.50", d:"29/12/2026", n:["Protezione: le cartelle dentro «Veicoli» non compaiono mai fra le bollette di casa e non vengono spostate da «Metti in ordine», anche se il veicolo non è ancora in I miei veicoli."]},
   {v:"v1.49", d:"29/12/2026", n:["Scheda di un veicolo: «Veicolo» al posto di «Casa», «Sposta in un altro veicolo», e per i domiciliati «🏦 addebito sul conto»."]},
   {v:"v1.48", d:"29/12/2026", n:["Veicoli: le cartelle non hanno più il livello dell'anno (l'anno è nel nome), così telefono e PC le vedono tutte."]},
   {v:"v1.47", d:"29/12/2026", n:["Veicoli domiciliati: dopo il giorno dell'addebito il bollo risulta pagato da solo e si crea quello dell'anno dopo, sempre domiciliato.", "I miei veicoli: «🔑 Venduto» per tenere in archivio i veicoli venduti senza creare nuove scadenze."]},
@@ -1585,7 +1588,7 @@ function showCronologia(){
 function bindFooter(){ const b = $("#verBtn"); if(b) b.onclick = showCronologia; }
 function tile(v, ic, bg, t1, t2, extra){ return `<div class="tile" data-v="${v}"><div class="ic" style="background:${bg}">${ic}</div><div class="tx"><div class="t1">${t1}${extra || ""}</div><div class="t2">${t2}</div></div><div class="chev">›</div></div>`; }
 async function renderHome(){
-  const tutteB = await allBollette(), list = tutteB.filter(b => !isVeicolo(b.casa)), anno = new Date().getFullYear();
+  const tutteB = await allBollette(), list = tutteB.filter(b => !veicoloB(b)), anno = new Date().getFullYear();
   // le scadenze previste lontane (bollo dell'anno prossimo…) non contano ancora tra quelle da pagare
   const dp = list.filter(b => daPagare(b) && !(b.previsto && b.scadenza && daysLeft(b.scadenza) > sogliaGiorni(b))), tot = dp.reduce((t, b) => t + (Number(b.importo) || 0), 0);
   const urg = list.filter(urgente).length, scad = dp.filter(b => b.scadenza && daysLeft(b.scadenza) < 0).length;
@@ -2156,7 +2159,8 @@ function chipsCase(){
 function bindChipsCase(ridisegna){ document.querySelectorAll("[data-fc]").forEach(b => b.onclick = () => { filtroCasa = b.dataset.fc; ridisegna(); }); }
 /* due sezioni separate: le bollette delle case e i veicoli (bolli, assicurazioni, revisioni) */
 let ambito = "case";
-const nellAmbito = b => ambito === "veicoli" ? isVeicolo(b.casa) : !isVeicolo(b.casa);
+const veicoloB = b => isVeicolo(b.casa) || nelleCartelleVeicoli(b);
+const nellAmbito = b => ambito === "veicoli" ? veicoloB(b) : !veicoloB(b);
 const nellaCasa = b => nellAmbito(b) && (!filtroCasa || b.casa === filtroCasa);
 const pillCasa = b => piuCase() && b.casa ? `<span class="pill casa">${esc(casaInfo(b.casa).icona || "🏠")} ${esc(b.casa)}</span> ` : "";
 let annoArch = "", ultimoAutoAgg = 0;
