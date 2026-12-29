@@ -486,7 +486,9 @@ const TIPI_DOC = [
   {k:"Carta d'identità", ic:"🪪", bg:"#e0f2fe", u:"", doc:true},
   {k:"Patente", ic:"🚦", bg:"#fef3c7", u:"", doc:true},
   {k:"Passaporto", ic:"🛂", bg:"#ede9fe", u:"", doc:true},
-  {k:"Tessera sanitaria", ic:"💳", bg:"#dcfce7", u:"", doc:true},
+  {k:"Tessera sanitaria", ic:"🏥", bg:"#dcfce7", u:"", doc:true},
+  {k:"Carta di credito", ic:"💳", bg:"#fce7f3", u:"", doc:true},
+  {k:"Bancomat", ic:"🏧", bg:"#e0e7ff", u:"", doc:true},
   {k:"Altro documento", ic:"📄", bg:"#f1f5f9", u:"", doc:true}];
 const GIORNI_PRIMA_DOC = 60;
 const GIORNI_PRIMA_VEICOLI = 30;
@@ -1140,7 +1142,7 @@ function setSync(s){
 }
 const INFO_FILE = "bolletta.json";
 const CAMPI = ["casa","ente","tipo","importo","scadenza","emessa","numero","periodoDa","periodoA","stato","pagataIl","pagataCon","codiceCliente","pod","indirizzo","consumo","unita","lettura","note",
-  "aggiuntoDa","aggiuntoDaId","aggiuntoIl","modificatoDa","modificatoIl","datiAuto","previsto","sospesaIl"];
+  "aggiuntoDa","aggiuntoDaId","aggiuntoIl","modificatoDa","modificatoIl","datiAuto","previsto","sospesaIl","segreti"];
 /* Una cartella dell'archivio → una bolletta. Se manca bolletta.json, i dati vengono dal nome delle cartelle */
 function entryFromFolder(f){
   // Casa/Ente - Tipo/data  (oppure, prima delle case: Ente - Tipo/data)
@@ -1497,7 +1499,7 @@ function setView(v, arg, isBack){
   window.scrollTo(0, 0);
   return ({home:renderHome, acquisisci:renderAcquisisci, archivio:renderArchivio, ente:renderEnte, scadenze:renderScadenze, impostazioni:renderImpostazioni, dettaglio:renderDettaglio, grafici:renderGrafici,
     impDest:renderImpDest, impAvvisi:renderImpAvvisi, impLett:renderImpLett, impBackup:renderImpBackup, impInfo:renderImpInfo, impStampa:renderImpStampa,
-    impUtenti:renderImpUtenti, impUtente:renderImpUtente, impCase:renderImpCase, impCasa:renderImpCasa, impTipi:renderImpTipi, impCartelle:renderImpCartelle, impVeicoli:renderImpVeicoli, impVeicolo:renderImpVeicolo, veicoli:renderVeicoli, vTipo:renderVTipo, bollette:renderBollette, documenti:renderDocumenti, docScheda:renderDocScheda, docModifica:renderDocModifica, docPersone:renderDocPersone, impRicevute:renderImpRicevute, invito:renderInvito, guida:renderGuida})[v](arg);
+    impUtenti:renderImpUtenti, impUtente:renderImpUtente, impCase:renderImpCase, impCasa:renderImpCasa, impTipi:renderImpTipi, impCartelle:renderImpCartelle, impVeicoli:renderImpVeicoli, impVeicolo:renderImpVeicolo, veicoli:renderVeicoli, vTipo:renderVTipo, bollette:renderBollette, documenti:renderDocumenti, docScheda:renderDocScheda, docModifica:renderDocModifica, docPersone:renderDocPersone, impCassa:renderImpCassa, impRicevute:renderImpRicevute, invito:renderInvito, guida:renderGuida})[v](arg);
 }
 $("#hBack").onclick = () => window.onAndroidBack();
 $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric", month:"long", year:"numeric"});
@@ -1505,8 +1507,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.61";
+const VERSIONE = "v1.62";
 const CRONOLOGIA = [
+  {v:"v1.62", d:"29/12/2026", n:["🔐 Cassaforte dei codici: in ogni documento puoi salvare PIN, PUK, password CIEID, CVV e altri codici, cifrati con una password di famiglia (Impostazioni → Cassaforte). Nuovi documenti: 💳 Carta di credito e 🏧 Bancomat."]},
   {v:"v1.61", d:"29/12/2026", n:["«Verifica» della chiave di Google: prima controlla chiave e collegamento, poi prova una lettura con più tempo, e dice chiaramente cosa non va."]},
   {v:"v1.60", d:"29/12/2026", n:["PC: il controllo con Google passa dal programma (serve il programma per PC 1.0.5), così non resta bloccato con «Google non risponde»."]},
   {v:"v1.59", d:"29/12/2026", n:["La chiave di Google messa sul telefono dell'amministratore arriva da sola anche sul computer, se lì manca."]},
@@ -1651,7 +1654,7 @@ async function renderHome(){
     ${nuovi.length ? `<div class="banner info" id="bNuovi" style="cursor:pointer"><div>🆕 <b>${nuovi.length} ${nuovi.length > 1 ? "nuove bollette" : "nuova bolletta"} da ${esc(daChi.join(" e "))}</b><br><small>tocca per vederle</small></div></div>` : ""}
     ${tile("bollette", "🧾", "#ccfbf1", "Bollette", dp.length ? `Da pagare: ${dp.length} ${dp.length === 1 ? "bolletta" : "bollette"}${tot ? " · " + euro(tot) : ""}` : "Acquisisci, archivio, scadenze, grafici", urg ? `<span class="cnt" style="background:var(--bad)">${urg}</span>` : "")}
     ${tile("veicoli", "🚗", "#fef3c7", "Veicoli", "Bolli, assicurazioni e revisioni", vArr ? `<span class="cnt" style="background:var(--warn, #d97706)">${vArr}</span>` : "")}
-    ${tile("documenti", "📁", "#e0e7ff", "Documenti", "Carta d'identità, patente, passaporto, tessera sanitaria", dScad ? `<span class="cnt" style="background:var(--warn, #d97706)">${dScad}</span>` : "")}
+    ${tile("documenti", "📁", "#e0e7ff", "Documenti", "Carta d'identità, patente, passaporto, tessere, carte e bancomat", dScad ? `<span class="cnt" style="background:var(--warn, #d97706)">${dScad}</span>` : "")}
     ${tile("impostazioni", "⚙️", "#ece7f4", "Impostazioni", "Archivio, avvisi, utenti di casa, guida")}
     ${footerHTML()}`;
   document.querySelectorAll(".tile").forEach(t => t.onclick = () => setView(t.dataset.v));
@@ -3300,6 +3303,7 @@ function renderImpostazioni(){
     ${rigaMenu("impCartelle", "🗂️", "#fff7ed", "Cartelle dell'archivio", esc(ORDINI[ordineCartelle()].t))}
     ${rigaMenu("impAvvisi", "🔔", "#f8e6dc", "Avvisi di scadenza", `${s.giorniPrima} giorni prima${s.giornoStesso ? " e il giorno stesso" : ""} · domiciliate: ${s.domiciliate === "no" ? "nessun avviso" : "solo avviso"}`)}
     ${rigaMenu("impUtenti", "👥", "#edf3e4", "Utenti di casa", me ? esc(utentiCasa().map(u => u.nome).join(", ") || me.nome) + " · sei " + esc(me.nome) : archivioScelto() === "nas" ? "Usa l'archivio in più persone" : "Solo con l'archivio sul NAS")}
+    ${rigaMenu("impCassa", "🔐", "#fce7f3", "Cassaforte dei codici", "Password di famiglia per PIN, PUK, CVV dei documenti")}
     ${rigaMenu("impLett", "🔎", "#ccfbf1", "Lettura bollette", s.geminiKey ? "Sul telefono + online Google, gratis" : "Sul telefono, gratis")}
     ${rigaMenu("impStampa", "🖨️", "#e9eef3", "Stampa", {android:"Finestra di stampa del telefono", pdf:"Apri come PDF, poi Condividi", app:"App della stampante (Epson iPrint, HP Smart, Canon…)"}[modoStampa()])}
     ${rigaMenu("impRicevute", "🧾", "#e0f2fe", "Importa ricevute", "Tante ricevute insieme: l'app le abbina da sola alle bollette")}
@@ -3683,6 +3687,168 @@ async function renderDocumenti(){
   if($("#dNuovo")) $("#dNuovo").onclick = () => setView("docModifica", {nuovo:true, persona:docPersona});
   if($("#dPers")) $("#dPers").onclick = () => setView("docPersone");
 }
+/* ---------- 🔐 Cassaforte: codici segreti dei documenti (PIN, PUK, CVV…), cifrati con una password di famiglia ----------
+   La password non si salva da nessuna parte: in cassaforte.json ci sono solo il "sale" e una frase di controllo cifrata.
+   Nei documenti, il campo "segreti" contiene i codici cifrati (AES-GCM, chiave da PBKDF2-SHA256). */
+const CASSA_FILE = "cassaforte.json", CASSA_OK = "BolletteDiCasa-cassaforte-ok", CASSA_MIN = 5;
+let cassaChiave = null, cassaTimer = 0;
+const u8da64 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+function b64da8(buf){ const a = new Uint8Array(buf); let t = ""; for(let i = 0; i < a.length; i += 0x8000) t += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(t); }
+async function leggiCassa(){
+  try{ return JSON.parse(b64dec(await call("nasRead", CASSA_FILE))); }
+  catch(e){ if(/non trovat|not found|no such|STATUS_OBJECT_NAME_NOT_FOUND|does not exist|0xc0000034/i.test(e.message || "")) return null; throw e; }
+}
+async function chiaveCassa(pw, sale, iter){
+  if(!window.crypto || !crypto.subtle) throw new Error("Questo dispositivo non permette la cifratura: aggiorna l'app.");
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt:u8da64(sale), iterations:iter, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]);
+}
+async function cifra(k, testo){ const iv = crypto.getRandomValues(new Uint8Array(12)); return b64da8(iv) + ":" + b64da8(await crypto.subtle.encrypt({name:"AES-GCM", iv}, k, new TextEncoder().encode(testo))); }
+async function decifra(k, x){ const [iv, c] = String(x).split(":"); return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM", iv:u8da64(iv)}, k, u8da64(c))); }
+function tieniAperta(){
+  clearTimeout(cassaTimer);
+  cassaTimer = setTimeout(() => { cassaChiave = null; if($("#segBox")) $("#segBox").dispatchEvent(new Event("chiudi")); }, CASSA_MIN * 60000);
+}
+function chiudiCassa(){ cassaChiave = null; clearTimeout(cassaTimer); }
+async function apriCassa(pw){
+  const c = await leggiCassa(); if(!c) throw new Error("La cassaforte non è ancora pronta: impostala in ⚙️ Impostazioni → 🔐 Cassaforte.");
+  const k = await chiaveCassa(pw, c.sale, c.iter);
+  let ok = false; try{ ok = await decifra(k, c.verifica) === CASSA_OK; }catch(e){}
+  if(!ok) throw new Error("Password della cassaforte sbagliata.");
+  cassaChiave = k; tieniAperta(); return k;
+}
+async function nuovaCassa(pw){
+  const sale = b64da8(crypto.getRandomValues(new Uint8Array(16))), iter = 250000, k = await chiaveCassa(pw, sale, iter);
+  return {k, file:{app:"BolletteDiCasa", tipo:"cassaforte", creata:new Date().toISOString(), iter, sale, verifica:await cifra(k, CASSA_OK)}};
+}
+const SUGG_SEGRETI = t => ({"Carta d'identità":["PIN", "PUK", "Password CIEID", "Codice di accesso CIEID"], "Tessera sanitaria":["PIN", "PUK"], "Carta di credito":["PIN", "CVV", "Numero della carta"], "Bancomat":["PIN", "Numero della carta"], "Passaporto":[], "Patente":[]})[normTipo(t)] || ["PIN"];
+/* riquadro dei codici segreti dentro la scheda del documento */
+function riquadroSegreti(a){
+  const box = $("#segBox"); if(!box) return;
+  let modo = "chiuso", righe = [];
+  const vedi = new Set();
+  const disegna = async () => {
+    const tit = `<h2>🔐 Codici segreti</h2>`;
+    if(!cassaChiave) modo = "chiuso";
+    if(modo === "chiuso"){
+      let c = null; try{ c = await leggiCassa(); }catch(e){}
+      if(!c){ box.innerHTML = tit + `<p class="muted">Qui puoi salvare PIN, PUK, password e altri codici, protetti da una password di famiglia.</p><p>Prima scegli la password in <b>⚙️ Impostazioni → 🔐 Cassaforte</b>.</p><div class="btns"><button class="btn" id="segImp">🔐 Imposta la cassaforte</button></div>`; $("#segImp").onclick = () => setView("impCassa"); return; }
+      box.innerHTML = tit + `<p class="muted">${a.segreti ? "🔒 Ci sono codici salvati." : "Nessun codice salvato."} Per vederli${a.segreti ? "" : " o aggiungerli"} scrivi la password della cassaforte.</p>
+        <input id="segPw" type="password" autocomplete="off" placeholder="Password della cassaforte"><div class="btns"><button class="btn primary" id="segApri">🔓 Apri</button></div><div id="segOut"></div>`;
+      const apri = async () => { const o = $("#segOut"); esito(o, null, "Apro…"); try{ await apriCassa($("#segPw").value); righe = a.segreti ? JSON.parse(await decifra(cassaChiave, a.segreti)) : []; modo = righe.length || !puoModificare(a) ? "aperto" : "modifica"; disegna(); }catch(e){ esito(o, false, e.message); } };
+      $("#segApri").onclick = apri; $("#segPw").onkeydown = e => { if(e.key === "Enter") apri(); };
+      return;
+    }
+    tieniAperta();
+    if(modo === "aperto"){
+      box.innerHTML = tit + (righe.length ? righe.map((r, i) => `<div class="kvr"><span>${esc(r.n)}</span><b style="font-family:monospace;letter-spacing:1px">${vedi.has(i) ? esc(r.v) : "•".repeat(Math.min(10, Math.max(4, String(r.v).length)))}</b>
+          <span style="display:flex;gap:4px;margin-left:8px"><button class="btn" data-vedi="${i}" style="padding:4px 10px;min-height:0">${vedi.has(i) ? "🙈" : "👁️"}</button><button class="btn" data-cp="${i}" style="padding:4px 10px;min-height:0">📋</button></span></div>`).join("") : `<p class="muted">Nessun codice salvato.</p>`)
+        + `<p class="muted" style="margin-top:8px">🔓 Aperta: si richiude da sola dopo ${CASSA_MIN} minuti.</p><div class="btns">${puoModificare(a) ? `<button class="btn" id="segMod">✏️ Modifica codici</button>` : ""}<button class="btn" id="segChiudi">🔒 Chiudi</button></div>`;
+      box.querySelectorAll("[data-vedi]").forEach(b => b.onclick = () => { const i = +b.dataset.vedi; vedi.has(i) ? vedi.delete(i) : vedi.add(i); disegna(); });
+      box.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => { try{ await navigator.clipboard.writeText(String(righe[+b.dataset.cp].v)); toast("📋 Copiato " + righe[+b.dataset.cp].n + "."); }catch(e){ vedi.add(+b.dataset.cp); disegna(); toast("Tocca 👁️ e tieni premuto sul codice per copiarlo.", true); } });
+      if($("#segMod")) $("#segMod").onclick = () => { modo = "modifica"; disegna(); };
+      $("#segChiudi").onclick = () => { chiudiCassa(); vedi.clear(); disegna(); };
+      return;
+    }
+    // modifica
+    if(!righe.length) righe = [{n:SUGG_SEGRETI(a.tipo)[0] || "PIN", v:""}];
+    const usati = new Set(righe.map(r => r.n));
+    box.innerHTML = tit + `<p class="muted">Scrivi il nome del codice e il codice. Saranno salvati cifrati: senza la password della cassaforte nessuno li può leggere.</p>
+      ${righe.map((r, i) => `<div class="row" style="align-items:flex-end"><div><label>Nome</label><input data-n="${i}" value="${esc(r.n)}" autocomplete="off"></div><div><label>Codice</label><input data-v="${i}" value="${esc(r.v)}" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-family:monospace"></div><div style="flex:0 0 auto"><button class="btn" data-del="${i}" style="min-height:0;padding:10px 12px">🗑️</button></div></div>`).join("")}
+      <div class="seg" style="margin-top:10px">${SUGG_SEGRETI(a.tipo).filter(x => !usati.has(x)).map(x => `<button data-sug="${esc(x)}">➕ ${esc(x)}</button>`).join("")}<button data-sug="">➕ Altro codice</button></div>
+      <div class="btns"><button class="btn primary" id="segSalva">💾 Salva codici</button><button class="btn" id="segAnn">Annulla</button></div><div id="segOut"></div>`;
+    const leggiRighe = () => { box.querySelectorAll("[data-n]").forEach(x => righe[+x.dataset.n].n = x.value.trim()); box.querySelectorAll("[data-v]").forEach(x => righe[+x.dataset.v].v = x.value.trim()); };
+    box.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { leggiRighe(); righe.splice(+b.dataset.del, 1); if(!righe.length) righe.push({n:"", v:""}); disegna(); });
+    box.querySelectorAll("[data-sug]").forEach(b => b.onclick = () => { leggiRighe(); righe.push({n:b.dataset.sug, v:""}); disegna(); });
+    $("#segAnn").onclick = async () => { righe = a.segreti ? JSON.parse(await decifra(cassaChiave, a.segreti)) : []; modo = "aperto"; disegna(); };
+    $("#segSalva").onclick = async () => {
+      leggiRighe(); const o = $("#segOut");
+      const buone = righe.filter(r => r.v);
+      if(buone.some(r => !r.n)){ esito(o, false, "Scrivi il nome di ogni codice (es. PIN)."); return; }
+      if(!archivioPronto()){ esito(o, false, "Serve l'archivio raggiungibile (a casa o con la VPN)."); return; }
+      if(!cassaChiave){ disegna(); return; }
+      esito(o, null, "Salvo…");
+      try{
+        a.segreti = buone.length ? await cifra(cassaChiave, JSON.stringify(buone)) : "";
+        const me = io(); if(me){ a.modificatoDa = me.nome; a.modificatoIl = new Date().toISOString(); }
+        await call("nasWriteText", a.cartella, INFO_FILE, infoJSON(a)); await putBolletta(a);
+        righe = buone; modo = "aperto"; disegna();
+        toast(`🔐 Codici salvati nella ${normTipo(a.tipo)} di ${a.casa}.`);
+      }catch(e){ esito(o, false, e.message); }
+    };
+  };
+  box.addEventListener("chiudi", () => { vedi.clear(); disegna(); });
+  disegna();
+}
+/* Impostazioni → Cassaforte */
+async function renderImpCassa(){
+  $("#hTitle").textContent = "Cassaforte";
+  $("#view").innerHTML = `<div class="card"><h2>🔐 Cassaforte dei codici</h2><p class="muted">Caricamento…</p></div>`;
+  let c = null, err = "";
+  try{ c = await leggiCassa(); }catch(e){ err = e.message; }
+  const regole = `<p class="muted">Una sola password per tutta la famiglia: serve per vedere e salvare PIN, PUK, CVV e gli altri codici dei documenti, sul telefono e sul PC. <b>Non viene salvata da nessuna parte</b>: sul NAS i codici restano cifrati.</p>
+    <div class="g-nota att">⚠️ Se dimentichi la password, i codici <b>non si possono più recuperare</b>. Scrivila su un foglio e tienilo in un posto sicuro.</div>`;
+  if(err){ $("#view").innerHTML = `<div class="card"><h2>🔐 Cassaforte dei codici</h2><div class="koline">${esc(err)}</div></div>`; return; }
+  if(!c){
+    $("#view").innerHTML = `<div class="card"><h2>🔐 Cassaforte dei codici</h2>${regole}
+      <label>Scegli la password (almeno 6 caratteri)</label><input id="cPw1" type="password" autocomplete="new-password">
+      <label>Scrivila di nuovo</label><input id="cPw2" type="password" autocomplete="new-password">
+      <div class="btns"><button class="btn primary" id="cCrea">🔐 Crea la cassaforte</button></div><div id="cOut"></div></div>`;
+    $("#cCrea").onclick = async () => {
+      const o = $("#cOut"), p1 = $("#cPw1").value, p2 = $("#cPw2").value;
+      if(p1.length < 6){ esito(o, false, "La password deve avere almeno 6 caratteri."); return; }
+      if(p1 !== p2){ esito(o, false, "Le due password non sono uguali."); return; }
+      if(!archivioPronto()){ esito(o, false, "Serve l'archivio raggiungibile (a casa o con la VPN)."); return; }
+      esito(o, null, "Preparo la cassaforte…");
+      try{
+        if(await leggiCassa()){ esito(o, false, "Qualcuno ha appena creato la cassaforte da un altro dispositivo: riapri questa pagina."); return; }
+        const n = await nuovaCassa(p1);
+        await call("nasWriteText", "", CASSA_FILE, JSON.stringify(n.file, null, 2));
+        cassaChiave = n.k; tieniAperta();
+        esito(o, true, "Cassaforte pronta per tutta la casa. Ora apri un documento: in fondo trovi «🔐 Codici segreti».");
+      }catch(e){ esito(o, false, e.message); }
+    };
+    return;
+  }
+  $("#view").innerHTML = `<div class="card"><h2>🔐 Cassaforte dei codici</h2>${regole}
+      <p>✅ La cassaforte è attiva dal ${fmtDate(String(c.creata || "").slice(0, 10))}. ${cassaChiave ? "🔓 Ora è aperta." : "🔒 Ora è chiusa."}</p>
+      ${cassaChiave ? `<div class="btns"><button class="btn" id="cChiudi">🔒 Chiudi adesso</button></div>` : ""}</div>
+    <div class="card"><h2>🔁 Cambia la password</h2>
+      <label>Password di adesso</label><input id="cOld" type="password" autocomplete="current-password">
+      <label>Password nuova (almeno 6 caratteri)</label><input id="cNew1" type="password" autocomplete="new-password">
+      <label>Scrivila di nuovo</label><input id="cNew2" type="password" autocomplete="new-password">
+      <div class="btns"><button class="btn primary" id="cCambia">🔁 Cambia password</button></div><div id="cOut"></div></div>`;
+  if($("#cChiudi")) $("#cChiudi").onclick = () => { chiudiCassa(); renderImpCassa(); };
+  $("#cCambia").onclick = async () => {
+    const o = $("#cOut"), p1 = $("#cNew1").value;
+    if(p1.length < 6){ esito(o, false, "La password nuova deve avere almeno 6 caratteri."); return; }
+    if(p1 !== $("#cNew2").value){ esito(o, false, "Le due password nuove non sono uguali."); return; }
+    if(!archivioPronto()){ esito(o, false, "Serve l'archivio raggiungibile (a casa o con la VPN)."); return; }
+    $("#cCambia").disabled = true; esito(o, null, "Controllo la password di adesso…");
+    const fatti = [];
+    let k1;
+    try{
+      k1 = await apriCassa($("#cOld").value);
+      const n = await nuovaCassa(p1);
+      const docs = (await allBollette()).filter(b => b.segreti);
+      for(const d of docs){
+        esito(o, null, `Cifro di nuovo i codici: ${fatti.length + 1} di ${docs.length}…`);
+        const vecchio = d.segreti;
+        d.segreti = await cifra(n.k, await decifra(k1, vecchio));
+        await call("nasWriteText", d.cartella, INFO_FILE, infoJSON(d)); await putBolletta(d);
+        fatti.push([d, vecchio]);
+      }
+      await call("nasWriteText", "", CASSA_FILE, JSON.stringify(n.file, null, 2));
+      cassaChiave = n.k; tieniAperta();
+      esito(o, true, `Password cambiata${docs.length ? ` (${docs.length} document${docs.length === 1 ? "o" : "i"} con codici)` : ""}. Dillo anche a chi usa la cassaforte in famiglia.`);
+    }catch(e){
+      // se qualcosa va storto a metà, i documenti già cambiati tornano come prima
+      for(const [d, vecchio] of fatti){ try{ d.segreti = vecchio; await call("nasWriteText", d.cartella, INFO_FILE, infoJSON(d)); await putBolletta(d); }catch(e2){} }
+      esito(o, false, e.message + (fatti.length ? " Nessuna modifica: i codici restano con la password di prima." : ""));
+    }
+    $("#cCambia").disabled = false;
+  };
+}
 async function renderDocScheda(id){
   const a = await getBolletta(id); if(!a){ setView("documenti"); return; }
   const s = statoInfo(a), ti = tipoInfo(a.tipo), files = documenti(a).map(f => ({...f, nas:true})).concat((a.pendingFiles || []).map(f => ({...f, local:true})));
@@ -3695,7 +3861,7 @@ async function renderDocScheda(id){
       ${a.daCaricare ? `<p><span class="pill up">⏳ da caricare nell'archivio</span></p>` : ""}
       <div style="margin-top:8px">
       ${kv("Numero", esc(a.numero))}
-      ${kv("Rilasciato da", esc(a.ente))}
+      ${kv(/carta di credito|bancomat/i.test(a.tipo) ? "Banca" : "Rilasciato da", esc(a.ente))}
       ${kv("Rilasciato il", a.emessa ? fmtDate(a.emessa) : "")}
       ${kv("Scadenza", a.scadenza ? fmtDate(a.scadenza) : "nessuna")}
       ${kv("Cartella", esc(a.cartella.replace(/\//g, " / ")))}
@@ -3705,7 +3871,9 @@ async function renderDocScheda(id){
       <label>Foto e PDF (tocca per aprire)</label>
       <div class="thumbs" id="dsThumbs">${files.map((f, i) => `<div class="thumb" data-i="${i}">${f.local && f.mime.startsWith("image/") ? `<img src="${dataUrl(f)}">` : (isImg(f.name) ? "🖼️" : "📄") + "<br>" + esc(f.name.slice(0, 22))}</div>`).join("") || `<span class="muted">Nessuna foto: aggiungila con Modifica.</span>`}</div>
       <div class="btns">${puoModificare(a) ? `<button class="btn" id="dsEdit">✏️ Modifica</button>` : ""}${puo("eliminare") ? `<button class="btn danger" id="dsDel">🗑️ Elimina</button>` : ""}</div>
-    </div>`;
+    </div>
+    ${a.daCaricare ? "" : `<div class="card" id="segBox"></div>`}`;
+  riquadroSegreti(a);
   $("#dsThumbs").querySelectorAll(".thumb").forEach(t => t.onclick = async () => {
     const f = files[+t.dataset.i]; if(f.local){ vediDocumento(f); return; }
     t.style.opacity = .5;
@@ -3729,7 +3897,7 @@ async function renderDocModifica(arg){
       <label>Di chi è?</label><div class="seg" id="dmPers">${pp.map(p => `<button data-p="${esc(p.nome)}"${p.nome === d.casa ? ' class="on"' : ""}${vecchio && p.nome !== d.casa ? " disabled" : ""}>👤 ${esc(p.nome)}</button>`).join("")}</div>
       <label>Che documento è?</label><div class="seg" id="dmTipo">${TIPI_DOC.map(t => `<button data-t="${esc(t.k)}"${t.k === normTipo(d.tipo) ? ' class="on"' : ""}>${t.ic} ${esc(t.k)}</button>`).join("")}</div>
       <label>Numero del documento</label><input id="dmNum" value="${esc(d.numero || "")}" autocapitalize="characters" autocomplete="off">
-      <label>Rilasciato da (es. Comune di Montichiari, Motorizzazione)</label><input id="dmEnte" value="${esc(d.ente || "")}" autocomplete="off">
+      <label>${/carta di credito|bancomat/i.test(d.tipo) ? "Banca (es. Intesa Sanpaolo, BCC)" : "Rilasciato da (es. Comune di Montichiari, Motorizzazione)"}</label><input id="dmEnte" value="${esc(d.ente || "")}" autocomplete="off">
       <div class="row"><div><label>Rilasciato il</label><input type="date" id="dmRil" value="${esc(d.emessa || "")}"></div><div><label>Scadenza</label><input type="date" id="dmScad" value="${esc(d.scadenza || "")}"></div></div>
       <p class="muted" style="margin:4px 0 0">🔔 Con la scadenza l'avviso arriva ${GIORNI_PRIMA_DOC} giorni prima.</p>
       <label>Note</label><textarea id="dmNote" rows="2">${esc(d.note || "")}</textarea>
@@ -4128,7 +4296,10 @@ function renderGuida(){
     ${passo(1, "Nella Home tocca <b>📁 Documenti</b> → <b>👤 Persone</b> e aggiungi chi c'è in casa (Vito, Silvia, Mamma…).")}
     ${passo(2, "Tocca <b>➕ Aggiungi un documento</b>, scegli la persona e aggiungi le foto del fronte e del retro (o il PDF): l'app <b>legge da sola</b> numero, rilascio, scadenza e chi l'ha rilasciato. I campi letti sono <b>gialli</b>: controllali sul documento e correggi se serve. Se non legge, tocca <b>🔎 Leggi i dati dal documento</b> o scrivili tu.")}
     ${passo(3, "L'avviso arriva <b>" + GIORNI_PRIMA_DOC + " giorni prima</b> della scadenza: c'è il tempo per prendere l'appuntamento in Comune o in Motorizzazione. In alto compaiono i documenti <b>da rinnovare</b>.")}
-    ${nota("Quando rinnovi un documento, aggiungi quello nuovo: quello vecchio resta nell'archivio come «Scaduto».")}`),
+    ${nota("Quando rinnovi un documento, aggiungi quello nuovo: quello vecchio resta nell'archivio come «Scaduto».")}
+    ${passo(4, "<b>Codici segreti</b> (PIN, PUK, password CIEID, CVV…): la prima volta scegli la password di famiglia in <b>⚙️ Impostazioni → 🔐 Cassaforte dei codici</b>. Poi apri un documento: in fondo c'è <b>🔐 Codici segreti</b>. Scrivi la password, tocca <b>✏️ Modifica codici</b>, aggiungi i codici e <b>💾 Salva</b>. Per vederli tocca 👁️, per copiarli 📋. Dopo " + CASSA_MIN + " minuti la cassaforte si richiude.")}
+    ${nota("⚠️ La password della cassaforte non è salvata da nessuna parte: se la dimentichi, i codici non si recuperano. Scrivila su un foglio in un posto sicuro.")}
+    ${nota("Per <b>💳 carte di credito</b> e <b>🏧 bancomat</b>: aggiungi il PDF o la foto della carta, la banca e la scadenza; PIN, CVV e numero vanno nei codici segreti.")}`),
 
   cap("veicoli", "🚗", "Veicoli: bollo, assicurazione, revisione", `
     ${nota("I veicoli hanno la <b>loro sezione</b>: nella Home tocca <b>🚗 Veicoli</b>. Dentro trovi Acquisisci, 🚘 Bolli, 🛡️ Assicurazioni, 🔧 Revisioni, Scadenze e Spese. Nelle Bollette ci sono solo le bollette di casa.")}
