@@ -139,12 +139,14 @@ public class ReminderReceiver extends BroadcastReceiver {
                 }
                 long left = ChronoUnit.DAYS.between(today, d);
                 boolean dom = "dom".equals(o.optString("stato"));
+                // ogni scadenza può avere il suo preavviso (veicoli: 30 giorni), altrimenti quello degli Avvisi
+                int prima = o.optInt("giorniPrima", giorniPrima);
                 String tipo = null;
                 if (dom) {
                     if (domInfo && left >= 0 && left <= 1) tipo = "addebito";
                 } else if (left == 0) {
                     if (giornoStesso) tipo = "oggi";
-                } else if (left > 0 && left <= giorniPrima) {
+                } else if (left > 0 && left <= prima) {
                     tipo = "prima";
                 } else if (left < 0 && left >= -60 && scadute) {
                     tipo = "scaduta" + today;   // una volta al giorno
@@ -165,7 +167,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     titolo = "Scade oggi: " + ente + (t.isEmpty() ? "" : " (" + t + ")");
                     testo = imp + " da pagare oggi";
                 } else if (left > 0) {
-                    titolo = "Bolletta da pagare: " + ente + (t.isEmpty() ? "" : " (" + t + ")");
+                    titolo = (prima > 7 ? "Da pagare tra " + left + (left == 1 ? " giorno: " : " giorni: ") : "Bolletta da pagare: ") + ente + (t.isEmpty() ? "" : " (" + t + ")");
                     testo = imp + " · scade " + quando + " (tra " + left + (left == 1 ? " giorno)" : " giorni)");
                 } else {
                     titolo = "Bolletta scaduta: " + ente + (t.isEmpty() ? "" : " (" + t + ")");
