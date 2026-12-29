@@ -1461,8 +1461,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.44";
+const VERSIONE = "v1.45";
 const CRONOLOGIA = [
+  {v:"v1.45", d:"29/12/2026", n:["App del telefono 2.1: la notifica di bollo, assicurazione e revisione arriva 30 giorni prima della scadenza (le bollette restano come scelto negli Avvisi)."]},
   {v:"v1.44", d:"29/12/2026", n:["🚗 Veicoli in una sezione tutta loro: nella Home il riquadro «Veicoli» con Acquisisci, 🚘 Bolli, 🛡️ Assicurazioni, 🔧 Revisioni, Scadenze e Spese. Nelle bollette (Archivio, Scadenze, Grafici) ci sono solo le bollette di casa."]},
   {v:"v1.43", d:"29/12/2026", n:["🚗 Veicoli: Impostazioni → «I miei veicoli» (auto, camper, scooter con la targa). Per ogni veicolo archivi bollo, assicurazione e revisione, con le ricevute, nella cartella «Veicoli» del NAS.", "Dopo il pagamento l'app crea la scadenza successiva prevista (bollo +1 anno, assicurazione a fine polizza, revisione +2 anni) e avvisa 30 giorni prima.", "Spesa dei veicoli separata da quella delle case, nella Home e nei Grafici (filtro «🚗 Tutti i veicoli»)."]},
   {v:"v1.42", d:"29/12/2026", n:["Sul computer (programma 1.0.3): Impostazioni → Backup e catalogo → «📦 Esporta tutto» crea uno zip con tutto l'archivio (case, bollette, PDF, foto, ricevute); «📥 Importa tutto» lo riprende e aggiunge solo quello che manca, senza cancellare né sovrascrivere niente."]},
@@ -4103,7 +4104,7 @@ setTimeout(proponiAggiornamento, 1500);   // versione scaricata in precedenza e 
 
 /* Aggiornamento dell'app Android (APK): la grafica si aggiorna da sola, ma alcune novità
    (es. la stampa) richiedono di reinstallare l'app sopra quella attuale. */
-const APK_MINIMO = 1, APK_LINK = "https://github.com/vitobsta-cloud/Bollette-di-casa-app/releases/latest/download/BolletteDiCasa.apk";
+const APK_MINIMO = 3, APK_LINK = "https://github.com/vitobsta-cloud/Bollette-di-casa-app/releases/latest/download/BolletteDiCasa.apk";
 function versioneApk(){ if(!A) return 999; try{ if(A.getVersionCode) return Number(A.getVersionCode()) || 0; }catch(e){} return A.aggiornaInSilenzio ? 13 : A.stampaPdf ? 12 : A.installApk ? 10 : A.stampa ? 9 : 8; }
 let aggSilenzioAvviato = false;
 function proponiApk(forza){
