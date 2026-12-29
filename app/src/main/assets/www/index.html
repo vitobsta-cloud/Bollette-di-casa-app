@@ -1512,8 +1512,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.65";
+const VERSIONE = "v1.66";
 const CRONOLOGIA = [
+  {v:"v1.66", d:"29/12/2026", n:["Scadenze: «Più avanti» è un solo elenco in ordine di scadenza, diviso per mese, con dentro anche le previste 🔮."]},
   {v:"v1.65", d:"29/12/2026", n:["Veicoli: sulle assicurazioni pagate si vede anche «valida fino al …» (fine della polizza)."]},
   {v:"v1.64", d:"29/12/2026", n:["Documenti: nuovo tipo 🟨 Postepay (nella cassaforte: PIN, CVV, numero della carta, codice PosteID)."]},
   {v:"v1.63", d:"29/12/2026", n:["🔐 Cassaforte: si possono aggiungere anche PDF e foto (es. la lettera con PIN e PUK). Vengono salvati cifrati, come i codici."]},
@@ -2757,11 +2758,16 @@ async function renderScadenze(){
   const dom = list.filter(b => b.stato === "dom" && !futuraVenduto(b) && b.scadenza && daysLeft(b.scadenza) >= -3 && daysLeft(b.scadenza) <= 40).sort((x, y) => x.scadenza.localeCompare(y.scadenza));
   const tot = dp.reduce((t, b) => t + (Number(b.importo) || 0), 0);
   const sec = (t, arr) => arr.length ? `<div class="sec">${t}</div>` + arr.map(rigaPagabile).join("") : "";
+  // più avanti: vere e previste insieme, in ordine di scadenza, divise per mese
+  const avanti = poi.concat(prev).sort((x, y) => (x.scadenza || "9999").localeCompare(y.scadenza || "9999"));
+  const meseDi = b => b.scadenza ? (t => t[0].toUpperCase() + t.slice(1))(new Date(b.scadenza + "T12:00:00").toLocaleDateString("it-IT", {month:"long", year:"numeric"})) : "Senza scadenza";
+  let mesePrima = "";
+  const perMese = avanti.map(b => { const m = meseDi(b), h = m !== mesePrima ? `<div class="sec">📅 ${esc(m)}</div>` : ""; mesePrima = m; return h + (b.previsto ? entryHTML(b) : rigaPagabile(b)); }).join("");
   $("#view").innerHTML = `
     ${chipsCase()}
     <div class="stats"><div class="stat bad"><b>${sca.length}</b>Scadute</div><div class="stat warn"><b>${pre.length}</b>${ambito === "veicoli" ? "Entro " + GIORNI_PRIMA_VEICOLI + " giorni" : "Entro 7 giorni"}</div><div class="stat ok"><b style="font-size:18px">${esc(euroBreve(tot) || "0€")}</b>Da pagare</div></div>
-    ${sec("⚠️ Scadute, non ancora pagate", sca)}${sec(ambito === "veicoli" ? "Entro " + GIORNI_PRIMA_VEICOLI + " giorni" : "Entro 7 giorni", pre)}${sec("Più avanti", poi)}
-    ${prev.length ? `<div class="sec">🚗 Previste più avanti (create da sole dopo l'ultimo pagamento)</div>` + prev.map(entryHTML).join("") : ""}
+    ${sec("⚠️ Scadute, non ancora pagate", sca)}${sec(ambito === "veicoli" ? "Entro " + GIORNI_PRIMA_VEICOLI + " giorni" : "Entro 7 giorni", pre)}
+    ${avanti.length ? `<div class="sec" style="margin-top:18px;font-size:15px">Più avanti</div>${prev.length ? `<p class="muted" style="margin:0 4px 4px">🔮 prevista = creata da sola dopo l'ultimo pagamento</p>` : ""}` + perMese : ""}
     ${dom.length ? `<div class="sec">🏦 Domiciliate (si pagano da sole)</div>` + dom.map(entryHTML).join("") : ""}
     ${!dp.length ? `<div class="card" style="text-align:center;margin-top:12px">🎉 ${ambito === "veicoli" ? "Niente da pagare per i veicoli" : "Nessuna bolletta da pagare"}</div>` : ""}
     <p class="muted" style="margin:14px 4px">${ambito === "veicoli" ? `🔔 Per bolli, assicurazioni e revisioni l'avviso arriva ${GIORNI_PRIMA_VEICOLI} giorni prima della scadenza.` : `🔔 Il telefono ti avvisa ${settings().giorniPrima} giorni prima${settings().giornoStesso ? " e il giorno della scadenza" : ""}, la mattina verso le 9. Si cambia in Impostazioni → Avvisi.`}</p>`;
