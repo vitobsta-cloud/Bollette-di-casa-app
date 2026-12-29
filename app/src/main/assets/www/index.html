@@ -1129,6 +1129,12 @@ function entryFromFolder(f){
   // la casa è quella della cartella in cui si trova; senza cartella della casa (ordine Fornitore → Anno) vale quella scritta nei dati
   b.casa = casaCartella || (b.hasInfo ? b.casa || "" : "");
   b.tipo = b.tipo ? normTipo(b.tipo) : "";
+  // cartella Veicoli con un nome che non è nell'elenco (es. «Auto GB840YZ»): il veicolo si riconosce dalla targa in fondo al nome
+  if(/^Veicoli\//.test(f.path) && b.casa && !isVeicolo(b.casa)){
+    const tg = (b.casa.match(/([A-Za-z0-9]{5,8})$/) || [])[1];
+    const v = tg && veicoli().find(x => String(x.targa || "").toUpperCase() === tg.toUpperCase());
+    if(v) b.casa = v.nome;
+  }
   return b;
 }
 async function refreshFromNas(quiet){
@@ -1466,8 +1472,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.50";
+const VERSIONE = "v1.51";
 const CRONOLOGIA = [
+  {v:"v1.51", d:"29/12/2026", n:["Veicoli riconosciuti anche dalla targa: se la cartella ha un nome diverso (es. «Auto GB840YZ» invece di «Jeep Renegade GB840YZ»), i documenti vanno al veicolo giusto e «Metti in ordine» li sposta nella sua cartella."]},
   {v:"v1.50", d:"29/12/2026", n:["Protezione: le cartelle dentro «Veicoli» non compaiono mai fra le bollette di casa e non vengono spostate da «Metti in ordine», anche se il veicolo non è ancora in I miei veicoli."]},
   {v:"v1.49", d:"29/12/2026", n:["Scheda di un veicolo: «Veicolo» al posto di «Casa», «Sposta in un altro veicolo», e per i domiciliati «🏦 addebito sul conto»."]},
   {v:"v1.48", d:"29/12/2026", n:["Veicoli: le cartelle non hanno più il livello dell'anno (l'anno è nel nome), così telefono e PC le vedono tutte."]},
