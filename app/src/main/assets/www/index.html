@@ -1558,8 +1558,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.69";
+const VERSIONE = "v1.70";
 const CRONOLOGIA = [
+  {v:"v1.70", d:"30/12/2026", n:["Veicoli: un bollo a 0,00 € (auto d'epoca o esente) non crea più la scadenza dell'anno dopo."]},
   {v:"v1.69", d:"30/12/2026", n:["Niente più veicoli nelle bollette: «Cartelle da mettere in ordine» in Archivio conta solo le bollette delle case. Le cartelle dei veicoli si sistemano nella sezione 🚗 Veicoli."]},
   {v:"v1.68", d:"30/12/2026", n:["Archivio → «Cartelle da mettere in ordine»: nuovo tasto «👀 Quali sono?» che mostra ogni bolletta con la cartella di adesso e quella dove andrà."]},
   {v:"v1.67", d:"29/12/2026", n:["Quando tocchi un PDF o una foto compare «Apro…» finché non si apre: non serve toccare di nuovo. Il riquadro della cassaforte non resta più vuoto."]},
@@ -2574,6 +2575,8 @@ function aggiungiMesi(iso, m){
 async function creaPrevista(a){
   if(!isVeicolo(a.casa) || !tipoVeicolo(a.tipo) || a.stato !== "pag" || casaInfo(a.casa).venduto) return null;
   const t = TIPI_VEICOLO.find(x => x.k === normTipo(a.tipo));
+  // bollo a 0 € (veicolo d'epoca / esente): niente da pagare, quindi nessuna scadenza futura
+  if(t.k === "Bollo" && a.importo !== "" && a.importo != null && Number(a.importo) === 0) return null;
   let prossima = "";
   if(t.k === "Assicurazione" && a.periodoA && a.periodoA > todayISO()) prossima = a.periodoA;
   else{
