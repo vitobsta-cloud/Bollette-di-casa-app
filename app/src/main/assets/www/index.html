@@ -582,6 +582,8 @@ const percorsoGiusto = b => { const u = (b.cartella || "").split("/").filter(Boo
 const nelleCartelleVeicoli = b => /^Veicoli\//.test(b.cartella || "");
 const daSistemare = b => !b.daCaricare && !!b.cartella && !(nelleCartelleVeicoli(b) && !isVeicolo(b.casa)) && !(/^Documenti\//.test(b.cartella) && !isPersona(b.casa)) && percorsoGiusto(b) !== b.cartella;
 const inCartellaAnno = b => !daSistemare(b);
+// solo le bollette delle case (i veicoli e i documenti si sistemano nelle loro sezioni)
+const diCasa = b => !isVeicolo(b.casa) && !isPersona(b.casa) && !nelleCartelleVeicoli(b) && !/^Documenti\//.test(b.cartella || "");
 const descrPeriodo = b => b.periodoDa && b.periodoA ? `${fmtDate(b.periodoDa)} – ${fmtDate(b.periodoA)}` : b.periodoDa ? "dal " + fmtDate(b.periodoDa) : "";
 const MESI = ["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
 const MESI_LUNGHI = ["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
@@ -1427,8 +1429,8 @@ async function scriviCase(caseL, tipiL){
 }
 /* Sposta una bolletta in un'altra cartella (casa nuova): copia i file, scrive bolletta.json, cancella la vecchia */
 /* Riordino: mette ogni bolletta nella cartella del suo anno, senza cambiare il nome della sua cartella */
-async function riordinaPerAnni(avanza){
-  const tutte = (await allBollette()).filter(daSistemare);
+async function riordinaPerAnni(avanza, quali = () => true){
+  const tutte = (await allBollette()).filter(b => daSistemare(b) && quali(b));
   let fatte = 0, errori = 0;
   for(const b of tutte){
     const dest = percorsoGiusto(b);
@@ -1512,8 +1514,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.68";
+const VERSIONE = "v1.69";
 const CRONOLOGIA = [
+  {v:"v1.69", d:"30/12/2026", n:["Niente più veicoli nelle bollette: «Cartelle da mettere in ordine» in Archivio conta solo le bollette delle case. Le cartelle dei veicoli si sistemano nella sezione 🚗 Veicoli."]},
   {v:"v1.68", d:"30/12/2026", n:["Archivio → «Cartelle da mettere in ordine»: nuovo tasto «👀 Quali sono?» che mostra ogni bolletta con la cartella di adesso e quella dove andrà."]},
   {v:"v1.67", d:"29/12/2026", n:["Quando tocchi un PDF o una foto compare «Apro…» finché non si apre: non serve toccare di nuovo. Il riquadro della cassaforte non resta più vuoto."]},
   {v:"v1.66", d:"29/12/2026", n:["Scadenze: «Più avanti» è un solo elenco in ordine di scadenza, diviso per mese, con dentro anche le previste 🔮."]},
@@ -2264,7 +2267,7 @@ async function renderArchivio(filtro, giaAggiornato){
   const tutti = annoArch ? tuttiCasa.filter(b => dataRif(b).startsWith(annoArch)) : tuttiCasa;
   const anno = annoArch || String(new Date().getFullYear());
   if(filtro && filtro.nuovi){ $("#hTitle").textContent = "Nuove bollette"; }
-  const fuoriPosto = (await allBollette()).filter(daSistemare), daRiordinare = fuoriPosto.length;
+  const fuoriPosto = (await allBollette()).filter(b => daSistemare(b) && diCasa(b)), daRiordinare = fuoriPosto.length;
   $("#view").innerHTML = `
     ${nasBanner()}${await pendingBanner()}
     ${daRiordinare && archivioPronto() ? `<div class="card" style="background:#fff7ed;border:1.5px solid #fdba74"><b>🗂️ Cartelle da mettere in ordine</b><p style="margin:6px 0 8px">Ci sono <b>${daRiordinare}</b> bollette non ancora al loro posto (<i>${esc(ORDINI[ordineCartelle()].t)}</i>). Le metto in ordine io: i file non cambiano, cambia solo la cartella.</p><div class="btns"><button class="btn primary" id="bRiordina">🗂️ Metti in ordine</button><button class="btn" id="bQuali">👀 Quali sono?</button></div><div id="qualiOut"></div></div>` : ""}
@@ -2285,7 +2288,7 @@ async function renderArchivio(filtro, giaAggiornato){
   };
   if($("#bRiordina")) $("#bRiordina").onclick = async () => {
     if(!(await conferma(`Mettere in ordine ${daRiordinare} bollette (${ORDINI[ordineCartelle()].t})?\n\nSul NAS ogni bolletta viene copiata nella cartella dell'anno e poi tolta da quella vecchia. Ci vuole qualche minuto: tieni l'app aperta e il telefono sul Wi-Fi di casa.`, "Metti in ordine"))) return;
-    await eseguiRiordino(); renderArchivio(filtro, true);
+    await eseguiRiordino(diCasa); renderArchivio(filtro, true);
   };
   document.querySelectorAll("[data-ya]").forEach(b => b.onclick = () => { annoArch = b.dataset.ya; renderArchivio(filtro, true); });
   // si aggiorna da solo dall'archivio (al massimo una volta al minuto), senza pulsante
@@ -3242,15 +3245,15 @@ function bindCardRate(){
   $("#rNomi").onclick = () => { draft.rate.stato = "nomi"; renderAcquisisci(); };
   $("#rSalva").onclick = salvaRate;
 }
-async function eseguiRiordino(){
+async function eseguiRiordino(quali, cosa = "bollette"){
   const m = document.createElement("div"); m.className = "modal";
   m.innerHTML = `<div class="box"><h3 style="margin:0 0 8px">🗂️ Metto in ordine le cartelle…</h3><div class="status"><span class="spinner"></span><span id="riordOut">Inizio…</span></div><p class="muted" style="margin:8px 0 0">Non chiudere l'app e resta sul Wi-Fi di casa.</p></div>`;
   document.body.appendChild(m);
   let r;
-  try{ r = await riordinaPerAnni(t => { const o = document.getElementById("riordOut"); if(o) o.textContent = t; }); }
+  try{ r = await riordinaPerAnni(t => { const o = document.getElementById("riordOut"); if(o) o.textContent = t; }, quali); }
   catch(e){ r = {fatte:0, errori:1, totale:0}; }
   m.remove(); syncReminders();
-  avviso(`🗂️ Cartelle in ordine\n${ORDINI[ordineCartelle()].t}\n\n✅ ${r.fatte} ${r.fatte === 1 ? "bolletta spostata" : "bollette spostate"}.` + (r.errori ? `\n⚠️ ${r.errori} non spostate (riprova più tardi: restano dove erano, non si perde niente).` : ""));
+  avviso(cosa === "veicoli" ? `🗂️ Cartelle dei veicoli in ordine\n\n✅ ${r.fatte} ${r.fatte === 1 ? "documento spostato" : "documenti spostati"} nella cartella del suo veicolo.` : `🗂️ Cartelle in ordine\n${ORDINI[ordineCartelle()].t}\n\n✅ ${r.fatte} ${r.fatte === 1 ? "bolletta spostata" : "bollette spostate"}.` + (r.errori ? `\n⚠️ ${r.errori} non spostate (riprova più tardi: restano dove erano, non si perde niente).` : ""));
   await refreshFromNas(true);
   return r;
 }
@@ -3483,10 +3486,10 @@ async function renderImpCartelle(){
     const n = tutte.filter(x => x.cartella && !x.daCaricare).length;
     if(n && !(await conferma(`Ordinare le cartelle così?\n${ORDINI[o].t}\n\nLe ${n} bollette già salvate vengono spostate nel nuovo ordine: prima copiate, poi tolte dal posto vecchio. Ci vogliono alcuni minuti: tieni l'app aperta e il telefono sul Wi-Fi di casa.`, "Sì, cambia"))) return;
     await salvaOrdine(o);
-    if(n && archivioPronto()) await eseguiRiordino(); else toast("Fatto: " + ORDINI[o].t);
+    if(n && archivioPronto()) await eseguiRiordino(diCasa); else toast("Fatto: " + ORDINI[o].t);
     renderImpCartelle();
   });
-  if($("#bOrdOra")) $("#bOrdOra").onclick = async () => { await eseguiRiordino(); renderImpCartelle(); };
+  if($("#bOrdOra")) $("#bOrdOra").onclick = async () => { await eseguiRiordino(diCasa); renderImpCartelle(); };
 }
 
 /* ---------- Le mie case ---------- */
@@ -3564,6 +3567,7 @@ async function apriAcquisisci(amb, tipo, casa){
 }
 async function renderVeicoli(){
   const all = (await allBollette()).filter(b => isVeicolo(b.casa)), anno = String(new Date().getFullYear()), vv = veicoli();
+  const vFuori = all.filter(daSistemare);
   const arr = all.filter(b => daPagare(b) && b.scadenza && daysLeft(b.scadenza) <= GIORNI_PRIMA_VEICOLI).sort((a, b) => a.scadenza.localeCompare(b.scadenza));
   const spesa = all.filter(b => !b.previsto && dataRif(b).startsWith(anno)).reduce((t, b) => t + (Number(b.importo) || 0), 0);
   const conta = k => all.filter(b => normTipo(b.tipo) === k && !b.previsto).length;
@@ -3574,6 +3578,7 @@ async function renderVeicoli(){
       <div class="sum" style="margin-top:8px">${arr.length ? `<a href="#" data-go="scadenze"><b>In arrivo</b>: ${arr.length} (entro ${GIORNI_PRIMA_VEICOLI} giorni)</a>` : "Nessuna scadenza nei prossimi " + GIORNI_PRIMA_VEICOLI + " giorni"}<br>Spesa veicoli ${anno}: ${euro(spesa) || "0 €"}</div></div>
     ${!vv.length ? `<div class="card"><h2>🚗 Aggiungi i tuoi veicoli</h2><p class="muted">Auto, camper o scooter, con la targa: poi archivi bolli, assicurazioni e revisioni con le ricevute.</p><div class="btns"><button class="btn primary" id="vPrimo">➕ Aggiungi un veicolo</button></div></div>` : ""}
     ${puo("aggiungere") && vv.length ? tile("acquisisci", "📥", "#ccfbf1", "Acquisisci", "Ricevuta del bollo, polizza, foglio della revisione") : ""}
+    ${vFuori.length && archivioPronto() ? `<div class="card" style="background:#fff7ed;border:1.5px solid #fdba74"><b>🗂️ Cartelle dei veicoli da sistemare</b><p style="margin:6px 0 8px"><b>${vFuori.length}</b> ${vFuori.length === 1 ? "documento è" : "documenti sono"} in una cartella con un nome vecchio del veicolo. Li sposto nella cartella giusta del loro veicolo: i file non cambiano.</p><div class="btns"><button class="btn primary" id="vRiordina">🗂️ Metti in ordine</button><button class="btn" id="vQuali">👀 Quali sono?</button></div><div id="vQualiOut"></div></div>` : ""}
     ${tile("vt:Bollo", "🚘", "#e0f2fe", "Bolli", sotto("Bollo"))}
     ${tile("vt:Assicurazione", "🛡️", "#dcfce7", "Assicurazioni", sotto("Assicurazione"))}
     ${tile("vt:Revisione", "🔧", "#fef3c7", "Revisioni", sotto("Revisione"))}
@@ -3588,6 +3593,14 @@ async function renderVeicoli(){
   });
   document.querySelectorAll("[data-go]").forEach(x => x.onclick = e => { e.preventDefault(); setView(x.dataset.go); });
   if($("#vPrimo")) $("#vPrimo").onclick = () => setView("impVeicolo", "");
+  if($("#vQuali")) $("#vQuali").onclick = () => {
+    const o = $("#vQualiOut"); if(o.innerHTML){ o.innerHTML = ""; return; }
+    o.innerHTML = vFuori.map(b => `<div style="border-top:1px solid #fed7aa;padding:8px 0;font-size:14px;line-height:1.45"><b>${esc(b.casa)}</b> · ${esc(normTipo(b.tipo) || "")}${b.scadenza ? " · scad. " + fmtDate(b.scadenza) : ""}<div class="muted">Ora: ${esc(b.cartella)}</div><div class="muted">Andrà in: <b>${esc(percorsoGiusto(b))}</b></div></div>`).join("");
+  };
+  if($("#vRiordina")) $("#vRiordina").onclick = async () => {
+    if(!(await conferma(`Spostare ${vFuori.length} documenti dei veicoli nella cartella giusta del loro veicolo?\n\nI file non cambiano. Tieni l'app aperta e il telefono sul Wi-Fi di casa.`))) return;
+    await eseguiRiordino(b => isVeicolo(b.casa), "veicoli"); renderVeicoli();
+  };
 }
 /* Bolli, Assicurazioni o Revisioni: per ogni veicolo, dal più recente */
 async function renderVTipo(tipo){
