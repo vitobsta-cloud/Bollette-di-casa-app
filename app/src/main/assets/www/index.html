@@ -1512,8 +1512,9 @@ $("#hDate").textContent = new Date().toLocaleDateString("it-IT", {day:"numeric",
 /* =========================================================
    HOME
    ========================================================= */
-const VERSIONE = "v1.67";
+const VERSIONE = "v1.68";
 const CRONOLOGIA = [
+  {v:"v1.68", d:"30/12/2026", n:["Archivio → «Cartelle da mettere in ordine»: nuovo tasto «👀 Quali sono?» che mostra ogni bolletta con la cartella di adesso e quella dove andrà."]},
   {v:"v1.67", d:"29/12/2026", n:["Quando tocchi un PDF o una foto compare «Apro…» finché non si apre: non serve toccare di nuovo. Il riquadro della cassaforte non resta più vuoto."]},
   {v:"v1.66", d:"29/12/2026", n:["Scadenze: «Più avanti» è un solo elenco in ordine di scadenza, diviso per mese, con dentro anche le previste 🔮."]},
   {v:"v1.65", d:"29/12/2026", n:["Veicoli: sulle assicurazioni pagate si vede anche «valida fino al …» (fine della polizza)."]},
@@ -2263,10 +2264,10 @@ async function renderArchivio(filtro, giaAggiornato){
   const tutti = annoArch ? tuttiCasa.filter(b => dataRif(b).startsWith(annoArch)) : tuttiCasa;
   const anno = annoArch || String(new Date().getFullYear());
   if(filtro && filtro.nuovi){ $("#hTitle").textContent = "Nuove bollette"; }
-  const daRiordinare = (await allBollette()).filter(daSistemare).length;
+  const fuoriPosto = (await allBollette()).filter(daSistemare), daRiordinare = fuoriPosto.length;
   $("#view").innerHTML = `
     ${nasBanner()}${await pendingBanner()}
-    ${daRiordinare && archivioPronto() ? `<div class="card" style="background:#fff7ed;border:1.5px solid #fdba74"><b>🗂️ Cartelle da mettere in ordine</b><p style="margin:6px 0 8px">Ci sono <b>${daRiordinare}</b> bollette non ancora al loro posto (<i>${esc(ORDINI[ordineCartelle()].t)}</i>). Le metto in ordine io: i file non cambiano, cambia solo la cartella.</p><div class="btns"><button class="btn primary" id="bRiordina">🗂️ Metti in ordine</button></div></div>` : ""}
+    ${daRiordinare && archivioPronto() ? `<div class="card" style="background:#fff7ed;border:1.5px solid #fdba74"><b>🗂️ Cartelle da mettere in ordine</b><p style="margin:6px 0 8px">Ci sono <b>${daRiordinare}</b> bollette non ancora al loro posto (<i>${esc(ORDINI[ordineCartelle()].t)}</i>). Le metto in ordine io: i file non cambiano, cambia solo la cartella.</p><div class="btns"><button class="btn primary" id="bRiordina">🗂️ Metti in ordine</button><button class="btn" id="bQuali">👀 Quali sono?</button></div><div id="qualiOut"></div></div>` : ""}
     ${chipsCase()}
     ${anni.length > 1 || annoArch ? `<div class="chips" id="chipsAnno"><button class="chip${!annoArch ? " on" : ""}" data-ya="">Tutti gli anni</button>${anni.map(y => `<button class="chip${annoArch === y ? " on" : ""}" data-ya="${y}">${y}</button>`).join("")}</div>` : ""}
     <div class="card" style="padding:10px">
@@ -2275,6 +2276,13 @@ async function renderArchivio(filtro, giaAggiornato){
     </div>
     <div id="list"></div>`;
   bindPending();
+  if($("#bQuali")) $("#bQuali").onclick = () => {
+    const o = $("#qualiOut");
+    if(o.innerHTML){ o.innerHTML = ""; return; }
+    o.innerHTML = fuoriPosto.slice().sort((x, y) => (x.casa || "").localeCompare(y.casa || "") || (x.cartella || "").localeCompare(y.cartella || "")).map(b =>
+      `<div style="border-top:1px solid #fed7aa;padding:8px 0;font-size:14px;line-height:1.45"><b>${esc(b.casa || "?")}</b> · ${esc(nomeEnte(b) || b.ente || "?")}${b.scadenza ? " · scad. " + fmtDate(b.scadenza) : ""}${b.importo !== "" && b.importo != null ? " · " + esc(euro(b.importo)) : ""}
+        <div class="muted">Ora: ${esc(b.cartella)}</div><div class="muted">Andrà in: <b>${esc(percorsoGiusto(b))}</b></div></div>`).join("");
+  };
   if($("#bRiordina")) $("#bRiordina").onclick = async () => {
     if(!(await conferma(`Mettere in ordine ${daRiordinare} bollette (${ORDINI[ordineCartelle()].t})?\n\nSul NAS ogni bolletta viene copiata nella cartella dell'anno e poi tolta da quella vecchia. Ci vuole qualche minuto: tieni l'app aperta e il telefono sul Wi-Fi di casa.`, "Metti in ordine"))) return;
     await eseguiRiordino(); renderArchivio(filtro, true);
